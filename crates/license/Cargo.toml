@@ -1,0 +1,30 @@
+[package]
+name = "mjfg-license"
+description = "MJ Fast Get DM — obuna tizimi yadrosi: imzoli kalitlar, lease, tariflar, vault"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["vault", "device"]
+# Admin panel uchun: shaxsiy kalitni parol bilan shifrlash
+vault = ["dep:argon2", "dep:chacha20poly1305"]
+# Mijoz uchun: qurilma identifikatori
+device = ["dep:machine-uid"]
+
+[dependencies]
+ed25519-dalek.workspace = true
+sha2.workspace = true
+base64.workspace = true
+data-encoding.workspace = true
+getrandom.workspace = true
+hex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+argon2 = { version = "0.5", optional = true }
+chacha20poly1305 = { version = "0.10", optional = true }
+machine-uid = { version = "0.5", optional = true }
+

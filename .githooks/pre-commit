@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Yoqish: git config core.hooksPath .githooks
+set -e
+./scripts/check-secrets.sh
+cargo fmt --all -- --check

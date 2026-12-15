@@ -1,0 +1,55 @@
+# ── Rust / Tauri ──
+/target/
+**/target/
+app/src-tauri/gen/
+app/src-tauri/resources/*.exe
+app/src-tauri/resources/*.ps1
+app/src-tauri/resources/mjfg-native-host
+
+# ── Maxfiy ma'lumotlar (HECH QACHON commit qilinmaydi) ──
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.jks
+*.keystore
+secrets/
+signing/
+
+# ── Yuklash vaqtinchalik fayllari ──
+*.mjfg.part
+*.mjfg.meta
+*.mjfg.meta.tmp
+
+# ── Ma'lumotlar bazasi / loglar ──
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+
+# ── IDE / OS ──
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── Node (agar kelajakda frontend build qo'shilsa) ──
+node_modules/
+dist/
+
+# ── Obuna tizimi: SHAXSIY kalitlar va ma'lumotlar (HECH QACHON commit qilinmaydi) ──
+server/.env
+server/data/
+data/
+server_key.b64
+vault.json
+admin.sqlite*
+license.json

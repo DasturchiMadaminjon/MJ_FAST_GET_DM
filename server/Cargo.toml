@@ -1,0 +1,30 @@
+[package]
+name = "mjfg-license-server"
+description = "MJ Fast Get DM — litsenziya serveri va Telegram bot"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mjfg-license-server"
+path = "src/main.rs"
+
+[dependencies]
+mjfg-license = { path = "../crates/license", default-features = false }
+axum = "0.8"
+tokio = { workspace = true, features = ["signal"] }
+reqwest = { workspace = true, features = ["json"] }
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+async-trait = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"

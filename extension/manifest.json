@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "MJ Fast Get DM",
+  "short_name": "MJ Fast Get",
+  "version": "0.2.0",
+  "description": "Brauzerdagi yuklashlarni MJ Fast Get DM'ga uzatadi (tez, segmentli, davom ettiriladigan).",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAsWw8lWnUqNhRWXFq3cV2BGMpL0rhpDbqwtYxI2PmzuGFDYs8z2jw5BJ5lnVO2CWCer1nNqjjuiMPvJVhAnsJE1d/V45+VU7ijZ6rg6BebU5cQkuJ5vXg9HPhwiE47UwBAOFIOGy6SwOa6Fhdv4u7UB/yLGQ3i/sxEEr/JvYcIqc6iQQUI/AXP/yNnlRyLg8At18VWjStOqEcQJ1GsPpVWR7UQTVhpyXRx4Pg5UF5Q1egnHs/BTZtQFNIDrKCTgOeFlCdryqnc5BHsMpNTLM2UVGSKvJuTeb+WZG9YfkSGgDDakebAby3fqZ989jJSv+Phqo+Y+a7cynNsJWuSpE/XQIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": ["downloads", "nativeMessaging", "contextMenus", "storage", "cookies"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "MJ Fast Get DM",
+    "default_popup": "popup.html",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" }
+}

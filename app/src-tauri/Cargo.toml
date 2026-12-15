@@ -1,0 +1,36 @@
+[package]
+name = "mj-fast-get-dm"
+description = "MJ Fast Get DM — tezkor yuklab olish menejeri (Tauri desktop ilova)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "mjfg_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mjfg-engine = { path = "../../crates/engine" }
+mjfg-storage = { path = "../../crates/storage" }
+mjfg-native-host = { path = "../../crates/native_host" }
+mjfg-license = { path = "../../crates/license", default-features = false, features = ["device"] }
+reqwest = { workspace = true, features = ["json"] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+dirs.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

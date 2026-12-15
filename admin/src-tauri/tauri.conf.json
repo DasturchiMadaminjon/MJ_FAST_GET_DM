@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MJ Fast Get Admin",
+  "mainBinaryName": "MJ_Fast_Get_Admin",
+  "version": "0.2.0",
+  "identifier": "uz.mjfastget.admin",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "label": "main", "title": "MJ Fast Get — Admin panel", "width": 1180, "height": 740, "minWidth": 940, "minHeight": 560, "center": true }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "publisher": "MJ",
+    "category": "Utility",
+    "shortDescription": "MJ Fast Get DM obuna boshqaruvi (oflayn)",
+    "copyright": "© 2026 MJ. MIT litsenziyasi.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}

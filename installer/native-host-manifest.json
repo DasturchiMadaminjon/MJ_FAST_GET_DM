@@ -1,0 +1,7 @@
+{
+  "name": "uz.mjfastget.dm",
+  "description": "MJ Fast Get DM native messaging host",
+  "path": "__HOST_PATH__",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://cikgjbnlmhfejcbaaapbhdcknmocfhba/"]
+}

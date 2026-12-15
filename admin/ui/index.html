@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MJ Fast Get — Admin panel</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ═════ Qulf ekrani ═════ -->
+  <section id="lock" class="lock">
+    <div class="lock-card">
+      <img src="assets/admin-logo.svg" alt="" class="lock-logo" />
+      <h1>MJ Fast Get <span>Admin</span></h1>
+      <p class="muted" id="lock-sub">Oflayn obuna boshqaruvi</p>
+      <form id="form-init" class="hidden">
+        <p class="small">Birinchi ishga tushirish: <b>master parol</b> o'rnating. U imzolash kalitini shifrlaydi. <b>Parolni unutsangiz, kalitni tiklab bo'lmaydi.</b></p>
+        <input id="init-pass" type="password" placeholder="Master parol (kamida 8 belgi)" autocomplete="new-password" />
+        <input id="init-pass2" type="password" placeholder="Parolni takrorlang" autocomplete="new-password" />
+        <button class="btn primary wide" type="submit">Yaratish</button>
+      </form>
+      <form id="form-unlock" class="hidden">
+        <input id="unlock-pass" type="password" placeholder="Master parol" autocomplete="current-password" />
+        <button class="btn primary wide" type="submit">Ochish</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ═════ Asosiy oyna ═════ -->
+  <div id="app" class="hidden">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="assets/admin-logo.svg" alt="" />
+        <div><b>MJ Fast Get</b><small>ADMIN PANEL</small></div>
+      </div>
+      <nav>
+        <button class="nav active" data-page="dash">📊 Boshqaruv</button>
+        <button class="nav" data-page="customers">👥 Mijozlar</button>
+        <button class="nav" data-page="keys">🔑 Kalitlar</button>
+        <button class="nav" data-page="plans">📦 Tariflar</button>
+        <button class="nav" data-page="server">🌐 Server</button>
+        <button class="nav" data-page="settings">⚙ Sozlamalar</button>
+      </nav>
+      <div class="side-bottom">
+        <button id="btn-sync" class="btn primary wide">⟳ Sinxronlash</button>
+        <div id="sync-info" class="muted small"></div>
+        <button id="btn-lock" class="btn ghost wide">🔒 Qulflash</button>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- Boshqaruv -->
+      <section class="page" id="page-dash">
+        <h2>Boshqaruv</h2>
+        <div class="cards" id="dash-cards"></div>
+        <div class="panel">
+          <h3>Tezkor amallar</h3>
+          <div class="row-btns">
+            <button class="btn primary" data-action="new-key">＋ Kalit yaratish</button>
+            <button class="btn" data-action="new-customer">＋ Mijoz qo'shish</button>
+            <button class="btn" data-action="goto-server">🌐 Server sozlamalari</button>
+          </div>
+          <p class="muted small">Kalitlar <b>internetsiz</b> yaratiladi. Mijoz kalitni dasturga kiritganda, dastur serverga ulanib qurilmani faollashtiradi. Server oflayn kalitni birinchi aktivatsiyada avtomatik taniydi. Bekor qilish va qurilmalarni ko'rish uchun <b>Sinxronlash</b> tugmasini bosing.</p>
+        </div>
+      </section>
+
+      <!-- Mijozlar -->
+      <section class="page hidden" id="page-customers">
+        <div class="page-head">
+          <h2>Mijozlar</h2>
+          <input id="cust-search" class="search" placeholder="Qidirish: ism, telefon, Telegram ID…" />
+          <button class="btn primary" data-action="new-customer">＋ Mijoz</button>
+        </div>
+        <table class="grid">
+          <thead><tr><th>#</th><th>Ism</th><th>Telefon</th><th>Telegram ID</th><th>Kalitlar</th><th>Izoh</th><th></th></tr></thead>
+          <tbody id="cust-body"></tbody>
+        </table>
+      </section>
+
+      <!-- Kalitlar -->
+      <section class="page hidden" id="page-keys">
+        <div class="page-head">
+          <h2>Kalitlar</h2>
+          <select id="key-filter-customer"><option value="">Barcha mijozlar</option></select>
+          <select id="key-filter-status">
+            <option value="">Barcha holatlar</option>
+            <option value="active">Faol</option>
+            <option value="expired">Muddati tugagan</option>
+            <option value="revoked">Bekor qilingan</option>
+            <option value="unsynced">Sinxronlanmagan</option>
+          </select>
+          <input id="key-search" class="search" placeholder="key_id yoki izoh…" />
+          <button class="btn primary" data-action="new-key">＋ Kalit</button>
+        </div>
+        <table class="grid">
+          <thead><tr><th>Key ID</th><th>Mijoz</th><th>Tarif</th><th>Berilgan</th><th>Tugaydi</th><th>Qurilma</th><th>Holat</th><th>Manba</th><th></th></tr></thead>
+          <tbody id="keys-body"></tbody>
+        </table>
+      </section>
+
+      <!-- Tariflar -->
+      <section class="page hidden" id="page-plans">
+        <div class="page-head">
+          <h2>Tariflar (obuna turlari)</h2>
+          <button class="btn primary" data-action="new-plan">＋ Tarif</button>
+        </div>
+        <table class="grid">
+          <thead><tr><th>ID</th><th>Kod</th><th>Nomi</th><th>Muddat</th><th>Narx</th><th>Qurilma</th><th>Ulanish</th><th>Parallel</th><th>Brauzer</th><th>Sotuvda</th><th></th></tr></thead>
+          <tbody id="plans-body"></tbody>
+        </table>
+        <p class="muted small">Har bir tarifning cheklovlari kalit ichiga imzo bilan yoziladi. Tarifni o'zgartirsangiz, faqat <b>yangi</b> kalitlarga ta'sir qiladi. Sinxronlashda tariflar serverga (Telegram botga) ham yuboriladi.</p>
+      </section>
+
+      <!-- Server -->
+      <section class="page hidden" id="page-server">
+        <h2>Litsenziya serveri</h2>
+        <form id="form-server" class="panel form">
+          <label>Server manzili <input id="srv-url" placeholder="https://license.example.uz" /></label>
+          <label>Admin token (<code>MJFG_ADMIN_TOKEN</code>)
+            <input id="srv-token" type="password" placeholder="o'zgartirmaslik uchun bo'sh qoldiring" autocomplete="off" />
+          </label>
+          <div class="row-btns">
+            <button class="btn primary" type="submit">Saqlash</button>
+            <button class="btn" type="button" id="btn-test">Ulanishni tekshirish</button>
+          </div>
+          <p class="muted small">Token master parol bilan shifrlangan holda saqlanadi.</p>
+        </form>
+        <div class="panel"><h3>Oxirgi natija</h3><pre id="srv-out" class="out">—</pre></div>
+      </section>
+
+      <!-- Sozlamalar -->
+      <section class="page hidden" id="page-settings">
+        <h2>Sozlamalar</h2>
+        <div class="panel">
+          <h3>Imzolash kaliti (ochiq qismi)</h3>
+          <p class="muted small">Bu satrni serverning <code>.env</code> fayliga qo'ying, shunda server admin paneldan chiqarilgan kalitlarni taniydi. Ochiq kalit sir emas.</p>
+          <pre id="env-line" class="out"></pre>
+          <button class="btn" id="btn-copy-env">Nusxalash</button>
+        </div>
+        <div class="panel">
+          <h3>Master parolni o'zgartirish</h3>
+          <form id="form-pass" class="form">
+            <input id="pass-old" type="password" placeholder="Joriy parol" />
+            <input id="pass-new" type="password" placeholder="Yangi parol (kamida 8)" />
+            <button class="btn" type="submit">O'zgartirish</button>
+          </form>
+        </div>
+        <div class="panel">
+          <h3>Ma'lumotlar</h3>
+          <div class="row-btns">
+            <button class="btn" id="btn-export">⬇ Kalitlarni CSV'ga eksport</button>
+            <button class="btn" id="btn-backup">💾 Bazaning zaxira nusxasi</button>
+          </div>
+          <p class="muted small">⚠️ <b>vault.json</b> (shifrlangan kalit) va <b>admin.sqlite</b> fayllarining nusxasini xavfsiz joyda saqlang. Ular <code>%APPDATA%\MJ_Fast_Get_Admin</code> papkasida.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ═════ Oynalar ═════ -->
+  <dialog id="dlg-customer" class="modal">
+    <form id="form-customer">
+      <h2 id="cust-title">Mijoz</h2>
+      <input type="hidden" id="cust-id" />
+      <label>Ism * <input id="cust-name" required maxlength="100" /></label>
+      <div class="grid2">
+        <label>Telefon <input id="cust-phone" maxlength="40" /></label>
+        <label>Telegram ID <small>(botda /id)</small><input id="cust-tg" inputmode="numeric" /></label>
+      </div>
+      <label>Izoh <input id="cust-note" maxlength="200" /></label>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-close>Bekor</button><button class="btn primary" type="submit">Saqlash</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-plan" class="modal">
+    <form id="form-plan">
+      <h2>Tarif</h2>
+      <div class="grid3">
+        <label>ID (1-65535) <input id="plan-id" type="number" min="1" max="65535" required /></label>
+        <label>Kod (a-z,0-9,_) <input id="plan-code" required pattern="[a-z0-9_]{2,32}" /></label>
+        <label>Muddat, kun (0=umrbod) <input id="plan-days" type="number" min="0" required /></label>
+      </div>
+      <div class="grid2">
+        <label>Nomi <input id="plan-name" required maxlength="60" /></label>
+        <label>Narx <input id="plan-price" maxlength="60" /></label>
+      </div>
+      <div class="grid3">
+        <label>Maks. qurilma <input id="plan-devices" type="number" min="1" max="255" required /></label>
+        <label>Maks. ulanish <input id="plan-conns" type="number" min="1" max="32" required /></label>
+        <label>Parallel yuklash <input id="plan-conc" type="number" min="1" max="16" required /></label>
+      </div>
+      <label class="check"><input type="checkbox" id="plan-browser" /> Brauzer integratsiyasi</label>
+      <label class="check"><input type="checkbox" id="plan-active" /> Sotuvda (botda ko'rinadi)</label>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-close>Bekor</button><button class="btn primary" type="submit">Saqlash</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-gen" class="modal">
+    <form id="form-gen">
+      <h2>Kalit yaratish</h2>
+      <label>Mijoz <select id="gen-customer" required></select></label>
+      <label>Tarif <select id="gen-plan" required></select></label>
+      <div class="grid2">
+        <label>Muddat (kun) <small>— bo'sh: tarif bo'yicha</small><input id="gen-days" type="number" min="0" /></label>
+        <label>Soni <input id="gen-count" type="number" min="1" max="500" value="1" /></label>
+      </div>
+      <label>Izoh <input id="gen-note" maxlength="200" placeholder="masalan: Click to'lov #1234" /></label>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-close>Bekor</button><button class="btn primary" type="submit">🔑 Yaratish</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-result" class="modal">
+    <form method="dialog">
+      <h2>Kalitlar tayyor</h2>
+      <p class="muted small">Har bir kalit mijozga alohida beriladi. Dasturda: 🔑 Obuna → kalitni joylash → Faollashtirish.</p>
+      <textarea id="result-keys" readonly rows="8"></textarea>
+      <div class="modal-actions"><button type="button" class="btn" id="btn-copy-result">Hammasini nusxalash</button><button class="btn primary">Yopish</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-devices" class="modal">
+    <form method="dialog">
+      <h2>Qurilmalar</h2>
+      <p id="dev-head" class="muted small"></p>
+      <table class="grid"><thead><tr><th>Nomi</th><th>Versiya</th><th>Birinchi</th><th>Oxirgi</th><th></th></tr></thead><tbody id="dev-body"></tbody></table>
+      <div class="modal-actions"><button class="btn primary">Yopish</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ask" class="modal" style="width:min(440px,94vw)">
+    <form id="form-ask">
+      <h2 id="ask-title">Tasdiqlash</h2>
+      <p id="ask-text"></p>
+      <input id="ask-input" class="hidden" maxlength="200" />
+      <div class="modal-actions"><button type="button" class="btn ghost" id="ask-cancel">Bekor</button><button class="btn primary" type="submit">Ha</button></div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# Caddy avtomatik ravishda Let's Encrypt HTTPS sertifikati oladi.
+# license.example.uz ni o'z domeningizga almashtiring (DNS A yozuvi server IP'siga).
+license.example.uz {
+    encode gzip
+    reverse_proxy license:8080
+}

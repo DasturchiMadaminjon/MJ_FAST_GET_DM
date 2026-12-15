@@ -1,0 +1,13 @@
+body { width: 270px; margin: 0; padding: 12px 14px; background: #071226; color: #e6eefc; font: 13px "Segoe UI", system-ui, sans-serif; }
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+header img { width: 36px; height: 36px; }
+header b { font-size: 15px; display: block; }
+header b span { color: #22d3ee; }
+header small { color: #f59e0b; letter-spacing: 2px; font-size: 8.5px; font-weight: 700; }
+.status { padding: 7px 10px; border-radius: 8px; background: #0f2449; margin-bottom: 10px; }
+.status.ok { border-left: 3px solid #22c55e; }
+.status.err { border-left: 3px solid #ef4444; }
+.row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+.col { display: flex; flex-direction: column; gap: 4px; color: #8aa0c6; margin: 8px 0; }
+input[type=number] { background: #0b1b3a; color: #e6eefc; border: 1px solid #1c3566; border-radius: 6px; padding: 6px; }
+.hint { color: #8aa0c6; font-size: 12px; margin: 10px 0 0; }

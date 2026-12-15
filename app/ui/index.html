@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MJ Fast Get DM</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="assets/logo.svg" alt="" class="brand-logo" />
+      <div>
+        <div class="brand-name">MJ <span>Fast Get</span></div>
+        <div class="brand-sub">DOWNLOAD MANAGER</div>
+      </div>
+    </div>
+    <nav class="toolbar" aria-label="Asboblar">
+      <button id="btn-add" class="btn primary" title="Yangi yuklash (Ctrl+N)">＋ Qo'shish</button>
+      <button id="btn-resume" class="btn" title="Davom ettirish (Space)">▶ Davom</button>
+      <button id="btn-pause" class="btn" title="Pauza (Space)">⏸ Pauza</button>
+      <button id="btn-remove" class="btn danger" title="O'chirish (Delete)">✕ O'chirish</button>
+      <span class="sep"></span>
+      <button id="btn-resume-all" class="btn ghost" title="Hammasini davom ettirish">▶▶</button>
+      <button id="btn-pause-all" class="btn ghost" title="Hammasini pauza qilish">⏸⏸</button>
+      <span class="sep"></span>
+      <button id="btn-settings" class="btn ghost" title="Sozlamalar">⚙</button>
+      <button id="btn-license" class="btn license" title="Obuna">🔑 Obuna <span id="lic-badge" class="lic-badge">BEPUL</span></button>
+    </nav>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" aria-label="Kategoriyalar">
+      <div class="side-title">Holat</div>
+      <button class="cat active" data-filter="all">📥 Hammasi <span class="count" data-count="all">0</span></button>
+      <button class="cat" data-filter="active">⚡ Yuklanmoqda <span class="count" data-count="active">0</span></button>
+      <button class="cat" data-filter="unfinished">⏸ Tugallanmagan <span class="count" data-count="unfinished">0</span></button>
+      <button class="cat" data-filter="completed">✅ Tugallangan <span class="count" data-count="completed">0</span></button>
+      <div class="side-title">Turi</div>
+      <button class="cat" data-filter="video">🎬 Video <span class="count" data-count="video">0</span></button>
+      <button class="cat" data-filter="audio">🎵 Audio <span class="count" data-count="audio">0</span></button>
+      <button class="cat" data-filter="archive">🗜 Arxiv <span class="count" data-count="archive">0</span></button>
+      <button class="cat" data-filter="program">💿 Dastur <span class="count" data-count="program">0</span></button>
+      <button class="cat" data-filter="document">📄 Hujjat <span class="count" data-count="document">0</span></button>
+      <div class="side-footer">
+        <div>Umumiy tezlik</div>
+        <div id="total-speed" class="total-speed">0 B/s</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="table-wrap">
+        <table class="jobs">
+          <thead>
+            <tr>
+              <th class="c-name">Fayl nomi</th>
+              <th class="c-size">Hajm</th>
+              <th class="c-progress">Jarayon</th>
+              <th class="c-speed">Tezlik</th>
+              <th class="c-eta">Qoldi</th>
+              <th class="c-status">Holat</th>
+            </tr>
+          </thead>
+          <tbody id="jobs-body"></tbody>
+        </table>
+        <div id="empty" class="empty">
+          <img src="assets/logo.svg" alt="" />
+          <p>Hozircha yuklashlar yo'q.</p>
+          <p class="muted">“＋ Qo'shish” tugmasini bosing yoki brauzerda faylni yuklang.</p>
+        </div>
+      </div>
+
+      <section id="details" class="details hidden" aria-label="Tafsilotlar">
+        <div class="details-head">
+          <div>
+            <div id="d-name" class="d-name"></div>
+            <div id="d-url" class="d-url"></div>
+          </div>
+          <div class="details-actions">
+            <button id="d-open" class="btn small">Ochish</button>
+            <button id="d-folder" class="btn small">Papkani ochish</button>
+          </div>
+        </div>
+        <canvas id="d-map" class="segmap" height="22"></canvas>
+        <div class="d-grid">
+          <div><span>Yuklandi</span><b id="d-downloaded">—</b></div>
+          <div><span>Tezlik</span><b id="d-speed">—</b></div>
+          <div><span>Ulanishlar</span><b id="d-conns">—</b></div>
+          <div><span>Davom ettirish</span><b id="d-resumable">—</b></div>
+          <div class="wide"><span>Joy</span><b id="d-path">—</b></div>
+          <div class="wide error-line"><span>Xato</span><b id="d-error">—</b></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Qo'shish oynasi -->
+  <dialog id="dlg-add" class="modal">
+    <form method="dialog" id="form-add">
+      <h2>Yangi yuklash</h2>
+      <label>URL manzil
+        <input id="add-url" type="url" required placeholder="https://..." autocomplete="off" />
+      </label>
+      <label>Fayl nomi <small>(ixtiyoriy)</small>
+        <input id="add-name" type="text" placeholder="Avtomatik aniqlanadi" />
+      </label>
+      <label>Saqlash papkasi
+        <div class="row">
+          <input id="add-dir" type="text" />
+          <button type="button" id="add-browse" class="btn small">…</button>
+        </div>
+      </label>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Bekor qilish</button>
+        <button type="submit" class="btn primary">Yuklashni boshlash</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Sozlamalar -->
+  <dialog id="dlg-settings" class="modal">
+    <form method="dialog" id="form-settings">
+      <h2>Sozlamalar</h2>
+      <label>Standart yuklash papkasi
+        <div class="row">
+          <input id="set-dir" type="text" />
+          <button type="button" id="set-browse" class="btn small">…</button>
+        </div>
+      </label>
+      <div class="grid2">
+        <label>Bir vaqtda yuklashlar
+          <input id="set-concurrent" type="number" min="1" max="16" />
+        </label>
+        <label>Ulanishlar (har bir fayl)
+          <input id="set-connections" type="number" min="1" max="32" />
+        </label>
+        <label>Tezlik limiti, KB/s <small>(0 — cheklovsiz)</small>
+          <input id="set-limit" type="number" min="0" />
+        </label>
+        <label class="check">
+          <input id="set-tray" type="checkbox" /> Yopganda tray'ga yashirish
+        </label>
+      </div>
+      <p id="set-limits-note" class="muted small"></p>
+      <p id="app-info" class="muted small"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Bekor qilish</button>
+        <button type="submit" class="btn primary">Saqlash</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- O'chirish tasdig'i -->
+  <dialog id="dlg-remove" class="modal small-modal">
+    <form method="dialog" id="form-remove">
+      <h2>O'chirish</h2>
+      <p id="remove-text"></p>
+      <label class="check"><input id="remove-files" type="checkbox" /> Tugallanmagan faylni ham o'chirish</label>
+      <div class="modal-actions">
+        <button type="button" class="btn ghost" data-close>Bekor qilish</button>
+        <button type="submit" class="btn danger">O'chirish</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Obuna -->
+  <dialog id="dlg-license" class="modal">
+    <form method="dialog" id="form-license">
+      <h2>🔑 Obuna</h2>
+      <div id="lic-card" class="lic-card">
+        <div class="lic-row"><span>Holat</span><b id="lic-state">—</b></div>
+        <div class="lic-row"><span>Tarif</span><b id="lic-plan">—</b></div>
+        <div class="lic-row"><span>Muddat</span><b id="lic-exp">—</b></div>
+        <div class="lic-row"><span>Cheklovlar</span><b id="lic-limits">—</b></div>
+        <div class="lic-row"><span>Oflayn ishlash</span><b id="lic-lease">—</b></div>
+        <div class="lic-row"><span>Qurilma</span><b id="lic-device">—</b></div>
+        <p id="lic-msg" class="muted small"></p>
+      </div>
+      <label>Litsenziya kaliti
+        <textarea id="lic-key" rows="4" placeholder="MJFG1-XXXXXXXX-XXXXXXXX-…" spellcheck="false"></textarea>
+      </label>
+      <div class="modal-actions lic-actions">
+        <button type="button" class="btn ghost" id="lic-bot">🤖 Telegram bot orqali olish</button>
+        <span style="flex:1"></span>
+        <button type="button" class="btn" id="lic-refresh">⟳ Tekshirish</button>
+        <button type="button" class="btn danger" id="lic-deactivate">Qurilmani bo'shatish</button>
+        <button type="button" class="btn primary" id="lic-activate">Faollashtirish</button>
+        <button type="button" class="btn ghost" data-close>Yopish</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360">
+  <defs>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="360" rx="40" fill="#071226"/>
+  <g transform="translate(40,40) scale(0.546875)">
+  <defs>
+    <linearGradient id="ibg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B1B3A"/>
+      <stop offset="1" stop-color="#132E63"/>
+    </linearGradient>
+    <linearGradient id="iarrow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <linearGradient id="ibar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#F59E0B"/>
+      <stop offset="1" stop-color="#F97316"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#ibg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="none" stroke="#22D3EE" stroke-opacity="0.25" stroke-width="6"/>
+  <!-- speed lines -->
+  <g stroke="#22D3EE" stroke-linecap="round" stroke-opacity="0.55">
+    <line x1="100" y1="122" x2="176" y2="122" stroke-width="14"/>
+    <line x1="70" y1="166" x2="176" y2="166" stroke-width="14"/>
+    <line x1="112" y1="210" x2="176" y2="210" stroke-width="14"/>
+  </g>
+  <!-- arrow -->
+  <path d="M216 96 h80 a16 16 0 0 1 16 16 v124 h56 a12 12 0 0 1 8.5 20.5 l-112 112 a12 12 0 0 1 -17 0 l-112 -112 A12 12 0 0 1 144 236 h56 v-124 a16 16 0 0 1 16 -16 z" fill="url(#iarrow)"/>
+  <!-- segmented progress bar -->
+  <g>
+    <rect x="96" y="402" width="320" height="28" rx="14" fill="#0A1530" stroke="#22D3EE" stroke-opacity="0.35" stroke-width="3"/>
+    <rect x="102" y="408" width="70" height="16" rx="8" fill="url(#ibar)"/>
+    <rect x="180" y="408" width="70" height="16" rx="8" fill="url(#ibar)"/>
+    <rect x="258" y="408" width="70" height="16" rx="8" fill="url(#ibar)"/>
+    <rect x="336" y="408" width="40" height="16" rx="8" fill="url(#ibar)" opacity="0.6"/>
+  </g>
+</g>
+  <text x="360" y="170" font-family="Segoe UI, Inter, DejaVu Sans, Arial, sans-serif" font-size="104" font-weight="800" fill="#FFFFFF">MJ <tspan fill="url(#word)">Fast Get</tspan></text>
+  <text x="364" y="250" font-family="Segoe UI, Inter, DejaVu Sans, Arial, sans-serif" font-size="46" font-weight="600" letter-spacing="10" fill="#F59E0B">DOWNLOAD MANAGER</text>
+</svg>

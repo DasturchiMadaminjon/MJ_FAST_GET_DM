@@ -1,0 +1,33 @@
+[package]
+name = "mjfg-admin"
+description = "MJ Fast Get DM — oflayn admin panel (kalitlar, foydalanuvchilar, tariflar)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "mjfg_admin"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mjfg-license = { path = "../../crates/license", default-features = false, features = ["vault"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+rusqlite.workspace = true
+reqwest = { workspace = true, features = ["json"] }
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt", "macros"] }

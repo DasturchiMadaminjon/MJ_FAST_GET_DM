@@ -1,0 +1,30 @@
+[package]
+name = "mjfg-engine"
+description = "MJ Fast Get DM — segmentli yuklab olish dvigateli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["signal"] }
+tokio-util.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+percent-encoding.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+sha2 = "0.10"
+tokio = { workspace = true, features = ["test-util"] }
+
+[[bin]]
+name = "mjfg-cli"
+path = "src/bin/mjfg-cli.rs"

@@ -1,0 +1,31 @@
+# Ishga tushirish (server/deploy papkasida):
+#   cp ../.env.example ../.env && nano ../.env
+#   nano Caddyfile                      # domeningizni yozing
+#   docker compose up -d --build
+services:
+  license:
+    build:
+      context: ../..
+      dockerfile: server/deploy/Dockerfile
+    env_file: ../.env
+    environment:
+      MJFG_DATA_DIR: /data
+      MJFG_BIND: 0.0.0.0:8080
+      MJFG_TRUST_PROXY: "true"
+    volumes:
+      - license-data:/data
+    restart: unless-stopped
+    expose: ["8080"]
+
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [license]
+    restart: unless-stopped
+
+volumes:
+  license-data:
+  caddy-data:
