@@ -800,6 +800,14 @@ function Invoke-ProdBuild {
     Copy-Safe (Join-Path $rel ("mj-fast-get-dm" + $Ext)) (Join-Path $DistRel ("MJ_Fast_Get_DM" + $Ext))
     Copy-Safe (Join-Path $rel ("mjfg-native-host" + $Ext)) (Join-Path $DistRel ("mjfg-native-host" + $Ext))
     Copy-Safe (Join-Path $rel ("mjfg-admin" + $Ext)) (Join-Path $DistRel ("MJ_Fast_Get_Admin" + $Ext))
+    # Brauzer kengaytmasi: mijoz dasturdagi "Brauzerni ulash" tugmasidan keyin shu papkani Chrome'ga qo'shadi
+    $extSrc = Join-Path $Root "extension"
+    $extDst = Join-Path $DistRel "extension"
+    if (Test-Path $extSrc) {
+        if (Test-Path $extDst) { Remove-Item -LiteralPath $extDst -Recurse -Force }
+        Copy-Item -LiteralPath $extSrc -Destination $extDst -Recurse -Force
+    }
+    else { Warn "extension\ papkasi topilmadi: mijozga brauzer kengaytmasi berilmaydi." }
     $sums = @()
     foreach ($f in (Get-ChildItem -Path $DistRel -Filter "*$Ext" -File)) {
         $h = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
@@ -833,6 +841,8 @@ function Invoke-ProdBuild {
         Write-Host "  Eslatma        : litsenziya serverini VPS'da ishga tushiring (OBUNA_YORIQNOMASI.md, 6-bo'lim)."
     }
     Write-Host "  SHA-256        : $(Join-Path $DistRel 'SHA256SUMS.txt')"
+    Write-Host "  Mijozga        : MJ_Fast_Get_DM.exe + mjfg-native-host.exe + extension\ (bir papkada). MJ_Fast_Get_Admin.exe BERILMAYDI."
+    Write-Host "  Brauzer        : mijoz dasturda Obuna -> 'Brauzerni ulash' tugmasini bosadi, so'ng extension\ ni Chrome'ga qo'shadi."
 }
 
 # ------------------------------------------------------------------ 6-8

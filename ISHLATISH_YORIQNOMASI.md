@@ -84,7 +84,8 @@ Cookie va `Referer` ham uzatiladi, shuning uchun saytga kirgan holda beriladigan
 
 ### 3.2. Yoqish (bir martalik)
 
-1. **Ko'prikni ro'yxatdan o'tkazing.** `YIGISH_VA_SINASH.bat` → **9**. Skript `mjfg-native-host.exe` ni Chrome, Edge va Brave uchun ro'yxatdan o'tkazadi (administrator huquqi shart emas) va 2-qadamga o'tishni so'raydi.
+1. **Ko'prikni ro'yxatdan o'tkazing.** Eng oson yo'l: dasturda **🔑 Obuna → 🌐 Brauzerni ulash** (tugma obuna faol bo'lganda yonadi; dastur ko'prikni o'z yonidan topadi; papkani ko'chirsangiz, qayta bosing).
+   Dasturchi uchun muqobil: `YIGISH_VA_SINASH.bat` → **9**. Skript `mjfg-native-host.exe` ni Chrome, Edge va Brave uchun ro'yxatdan o'tkazadi (administrator huquqi shart emas) va 2-qadamga o'tishni so'raydi.
 2. **Kengaytmani qo'shing:**
    1. Chrome manzil qatoriga `chrome://extensions` yozing.
    2. O'ng yuqorida **Developer mode** (Dasturchi rejimi) ni yoqing.

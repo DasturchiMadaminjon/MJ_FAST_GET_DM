@@ -110,9 +110,7 @@ fn process(line: &str, app: &AppHandle, token: &str) -> IpcResponse {
 
     let state = app.state::<AppState>();
     if !state.license.limits().browser_integration {
-        return IpcResponse::err(
-            "Brauzer integratsiyasi obuna bilan ishlaydi. MJ Fast Get DM → 🔑 Obuna bo'limini oching.",
-        );
+        return IpcResponse::err(crate::bridge::NEEDS_SUBSCRIPTION);
     }
     let dir = state.settings().download_dir;
     let ctx = RequestContext {

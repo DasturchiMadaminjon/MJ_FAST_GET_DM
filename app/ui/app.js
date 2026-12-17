@@ -264,9 +264,32 @@ function renderLicense(s) {
   $("#lic-refresh").classList.toggle("hidden", !s.key_id || s.offline);
   // Faqat oflayn yig'ilgan dasturda bot yo'q: tugma yashiriladi
   $("#lic-bot").classList.toggle("hidden", s.bot_available === false);
+  renderBridge();
   $("#set-limits-note").textContent = s.state === "active"
     ? ""
     : `Bepul rejim: ko'pi bilan ${l.max_connections} ulanish va ${l.max_concurrent} parallel yuklash. Ko'proq imkoniyat uchun 🔑 Obuna.`;
+}
+// Brauzer ko'prigi: holat qatori, tugma va kengaytmani qo'shish ko'rsatmasi
+function renderBridge() {
+  const b = state.bridge;
+  const l = state.license && state.license.limits;
+  if (!b || !l) return;
+  const allowed = !!l.browser_integration;
+  const usable = b.supported && b.host_found;
+  let text = "ulanmagan";
+  if (!b.supported) text = "faqat Windows'da";
+  else if (!b.host_found) text = "ko'prik fayli topilmadi";
+  else if (b.installed) text = `ulangan ✓ (${b.browsers.join(", ")})`;
+  $("#lic-bridge").textContent = text;
+  const btn = $("#lic-bridge-btn");
+  btn.disabled = !(allowed && usable);
+  btn.title = !allowed ? "Obuna kerak: brauzer integratsiyasi obuna bilan ishlaydi" : usable ? "" : text;
+  btn.textContent = b.installed ? "🌐 Qayta ulash" : "🌐 Brauzerni ulash";
+  const hint = $("#lic-bridge-hint");
+  hint.classList.toggle("hidden", !(allowed && usable));
+  hint.textContent = b.extension_dir
+    ? `Kengaytmani bir marta qo'shing: chrome://extensions (Edge: edge://extensions) → Dasturchi rejimi → Load unpacked → ${b.extension_dir}`
+    : "Kengaytma papkasi (extension) dastur yonida topilmadi: uni dastur bilan birga bering va chrome://extensions → Load unpacked orqali qo'shing.";
 }
 async function licenseButton(btnEl, fn) {
   const old = btnEl.textContent;
@@ -409,6 +432,7 @@ function bind() {
   });
 
   $("#btn-license").onclick = async () => {
+    try { state.bridge = await invoke("bridge_status"); } catch { state.bridge = null; }
     renderLicense(await invoke("license_status"));
     $("#lic-key").value = "";
     $("#dlg-license").showModal();
@@ -426,6 +450,15 @@ function bind() {
     renderLicense(await call("license_deactivate", {}, "Qurilma bo'shatildi"));
   });
   $("#lic-bot").onclick = () => call("open_bot");
+  $("#lic-bridge-btn").onclick = async () => {
+    const btn = $("#lic-bridge-btn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.textContent = "⏳ …";
+    try { await call("bridge_install", {}, "Brauzer ulandi ✓"); } catch { /* toast ko'rsatildi */ }
+    try { state.bridge = await invoke("bridge_status"); } catch { /* eski holat qoladi */ }
+    renderBridge();
+  };
   $("#lic-copy").onclick = async () => {
     const code = state.license && state.license.device_code;
     if (!code) return toast("Qurilma ID aniqlanmadi", "err");

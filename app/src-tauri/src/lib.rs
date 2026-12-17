@@ -4,6 +4,7 @@
 //! saqlash (`mjfg-storage`) va IPC (`mjfg_ipc`) ni bir-biriga ulaydi,
 //! hodisalarni frontendga uzatadi.
 
+mod bridge;
 mod commands;
 mod ipc_server;
 mod license;
@@ -87,6 +88,8 @@ pub fn run() {
             commands::license_refresh,
             commands::license_deactivate,
             commands::open_bot,
+            commands::bridge_status,
+            commands::bridge_install,
         ])
         .run(tauri::generate_context!());
 

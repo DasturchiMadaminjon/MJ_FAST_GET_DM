@@ -216,3 +216,28 @@ pub fn open_bot(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
 }
+
+// ───────────────────────── brauzer ko'prigi ─────────────────────────
+
+use crate::bridge::{self, BridgeReport, BridgeStatus, SystemRegistry};
+
+fn current_exe() -> CmdResult<PathBuf> {
+    std::env::current_exe().map_err(|e| format!("dastur yo'lini aniqlab bo'lmadi: {e}"))
+}
+
+/// Brauzer ko'prigi ulanganmi (obunadan qat'i nazar o'qish mumkin).
+#[tauri::command]
+pub fn bridge_status() -> CmdResult<BridgeStatus> {
+    Ok(bridge::status(
+        &current_exe()?,
+        &bridge::manifest_dir(),
+        &SystemRegistry,
+    ))
+}
+
+/// Ko'prikni Chrome / Edge / Brave'ga ulaydi. Faqat brauzer integratsiyasi obunada bo'lsa.
+#[tauri::command]
+pub fn bridge_install(state: State<'_, AppState>) -> CmdResult<BridgeReport> {
+    bridge::ensure_allowed(state.license.limits().browser_integration)?;
+    bridge::install(&current_exe()?, &bridge::manifest_dir(), &SystemRegistry)
+}

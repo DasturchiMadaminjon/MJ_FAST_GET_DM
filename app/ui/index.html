@@ -172,10 +172,12 @@
         <div class="lic-row"><span>Tarif</span><b id="lic-plan">—</b></div>
         <div class="lic-row"><span>Muddat</span><b id="lic-exp">—</b></div>
         <div class="lic-row"><span>Cheklovlar</span><b id="lic-limits">—</b></div>
+        <div class="lic-row"><span>Brauzer</span><b id="lic-bridge">—</b></div>
         <div class="lic-row"><span>Oflayn ishlash</span><b id="lic-lease">—</b></div>
         <div class="lic-row"><span>Qurilma</span><b id="lic-device">—</b></div>
         <div class="lic-row"><span>Qurilma ID</span><b id="lic-code" style="user-select:all;font-family:monospace">—</b></div>
         <p id="lic-msg" class="muted small"></p>
+        <p id="lic-bridge-hint" class="muted small hidden"></p>
       </div>
       <label>Litsenziya kaliti
         <textarea id="lic-key" rows="4" placeholder="MJFG1-… yoki MJFG2-… (oflayn)" spellcheck="false"></textarea>
@@ -183,6 +185,7 @@
       <div class="modal-actions lic-actions">
         <button type="button" class="btn ghost" id="lic-bot">🤖 Telegram bot orqali olish</button>
         <button type="button" class="btn ghost" id="lic-copy" title="Oflayn kalit olish uchun shu ID ni adminga yuboring">📋 Qurilma ID</button>
+        <button type="button" class="btn" id="lic-bridge-btn" title="Brauzer ko'prigini Chrome, Edge va Brave'ga ulaydi" disabled>🌐 Brauzerni ulash</button>
         <span style="flex:1"></span>
         <button type="button" class="btn" id="lic-refresh">⟳ Tekshirish</button>
         <button type="button" class="btn danger" id="lic-deactivate">Qurilmani bo'shatish</button>

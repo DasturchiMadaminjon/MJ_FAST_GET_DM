@@ -51,6 +51,7 @@
 | Saqlash | `crates/storage/src/lib.rs` | SQLite: `jobs` va `settings` jadvallari |
 | IPC protokoli | `crates/native_host/src/lib.rs` | Xabar turlari, Native Messaging o'qish/yozish, validatsiya |
 | Native host | `crates/native_host/src/main.rs` | Brauzer ↔ dastur ko'prigi |
+| Ko'prikni ulash | `app/src-tauri/src/bridge.rs` | Hostni topadi, manifest yozadi, Chrome/Edge/Brave HKCU registriga ulaydi (`Registry` interfeysi, Windows'da `reg.exe`); faqat obuna bilan (G-35) |
 | Ilova | `app/src-tauri/src/*.rs` | Tauri buyruqlari, IPC server, tray, hodisalarni uzatish |
 | UI | `app/ui/*` | Jadval, filtrlar, segmentlar xaritasi, oynalar |
 | Kengaytma | `extension/*` | Yuklashlarni ushlash va uzatish |

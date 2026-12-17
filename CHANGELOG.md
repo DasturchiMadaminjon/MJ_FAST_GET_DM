@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versiyalash: [SemVer]
 
 ## [Unreleased]
 
+### Qo'shildi — brauzerni dasturning o'zidan ulash
+- Obuna oynasida **🌐 Brauzerni ulash** tugmasi (`bridge_install`): dastur `mjfg-native-host` ni o'z yonidan (yoki `resources\` dan) topib, manifestni `%LOCALAPPDATA%\MJ_Fast_Get_DM` ga yozadi va Chrome, Edge, Brave uchun HKCU registriga ulaydi (`reg.exe`, administrator huquqi shart emas, yangi kutubxona yo'q). Skript ishga tushirish shart emas.
+- Tugma **faqat obuna brauzer integratsiyasiga ruxsat bersa** yonadi (bepul rejimda o'chiq, izohida "Obuna kerak"); buyruq o'zi ham qayta tekshiradi. Obuna xabari IPC bilan bir manbadan (`bridge::NEEDS_SUBSCRIPTION`).
+- Holat qatori: `ulanmagan` / `ulangan ✓ (Chrome, Edge, Brave)` / `ko'prik fayli topilmadi` / `faqat Windows'da`. Dastur boshqa papkaga ko'chirilsa, eski yo'l aniqlanadi va tugma "Qayta ulash" ga aylanadi.
+- Tugmadan keyin kengaytmani bir marta qo'shish ko'rsatmasi (`Load unpacked` + `extension\` yo'li) chiqadi.
+- `YIGISH_VA_SINASH.bat` -> 5: `extension\` papkasi `dist\release\` ga nusxalanadi; yakunda mijozga nimalar beriladi (Admin EXE BERILMAYDI) yozib chiqiladi. Gen G-35.
+- Testlar: mijoz 21 -> 44 (23 yangi: qidirish, manifest, ro'yxatdan o'tkazish, eskirgan yo'l, `reg` chiqishini tahlil qilish, kengaytma ID `manifest.json` dagi kalitdan hisoblangan ID bilan mosligi) + jsdom.
+
+### Tuzatildi
+- Admin panel, Kalitlar: qidiruv endi **Qurilma ID** bo'yicha ham topadi (registr, chiziqcha va `MJ` prefiksiga qaramaydi). Avval ID yozilsa ro'yxat bo'sh ko'rinar edi.
+
 ### Qo'shildi — faqat oflayn (serversiz) versiya
 - Mijoz endi `config/license-trust.json` da **faqat admin (issuer) kaliti** bo'lsa ham oflayn `MJFG2` kalitni qabul qiladi (`TrustStore::offline_ready`). Avval server kaliti ham talab qilinar edi. `MJFG1` bunday build'da aniq xabar bilan rad etiladi; issuer ham, server ham bo'sh bo'lsa "sozlanmagan" xabari saqlanadi.
 - `LicenseStatus`: `online_available`, `bot_available`. Bot nomi noma'lum bo'lsa "Telegram bot" tugmasi yashiriladi.
