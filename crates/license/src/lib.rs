@@ -11,6 +11,7 @@
 //! ```
 //!
 //! - [`key`]    — litsenziya kaliti (`MJFG1-...`): tarif, muddat, cheklovlar + Ed25519 imzo
+//! - [`devkey`] — oflayn, qurilmaga bog'langan kalit (`MJFG2-...`): serversiz faollashadi
 //! - [`lease`]  — qurilmaga bog'langan, server imzolagan qisqa muddatli ruxsatnoma
 //! - [`plan`]   — tariflar va cheklovlar
 //! - [`trust`]  — ishonchli ochiq kalitlar
@@ -23,6 +24,7 @@ pub mod api;
 pub mod crypto;
 #[cfg(feature = "device")]
 pub mod device;
+pub mod devkey;
 pub mod error;
 pub mod key;
 pub mod lease;
@@ -32,10 +34,11 @@ pub mod trust;
 pub mod vault;
 
 pub use crypto::KeyPair;
+pub use devkey::{DeviceId, DeviceKey, DevicePayload};
 pub use error::{LicenseError, Result};
 pub use key::{Issuer, LicenseKey, LicensePayload};
 pub use lease::{Lease, SignedLease};
-pub use plan::{Limits, PlanTemplate};
+pub use plan::{Binding, Limits, PlanTemplate};
 pub use trust::TrustStore;
 
 /// Joriy Unix vaqti (soniya).

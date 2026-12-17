@@ -14,7 +14,7 @@ function Need($cmd, $hint) {
     if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "$cmd topilmadi. $hint" }
 }
 Need cargo "Rust'ni o'rnating: https://rustup.rs"
-if (-not (cargo tauri --version 2>$null)) {
+if (-not (Get-Command cargo-tauri -ErrorAction SilentlyContinue)) {
     Write-Host "[..] tauri-cli o'rnatilmoqda (bir martalik)..."
     cargo install tauri-cli --version "^2" --locked
 }
@@ -36,7 +36,8 @@ Copy-Item "target\release\mjfg-native-host.exe" $res -Force
 Copy-Item "installer\install-native-host.ps1" $res -Force
 Copy-Item "installer\uninstall-native-host.ps1" $res -Force
 
-if (-not (Select-String -Path "config\license-trust.json" -Pattern '"server_public_keys": \[\s*"' -Quiet)) {
+$trust = Get-Content -Raw -Path "config\license-trust.json" | ConvertFrom-Json
+if (-not $trust.server_public_keys -or -not $trust.issuer_public_keys) {
     Write-Warning "config\license-trust.json da server kaliti yo'q - obuna aktivatsiyasi ishlamaydi (OBUNA_TIZIMI.md, 3-qadam)"
 }
 if (-not $env:MJFG_LICENSE_SERVER) {

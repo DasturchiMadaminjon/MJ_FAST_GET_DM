@@ -16,9 +16,22 @@ use tracing::error;
 use crate::core::AdminCore;
 
 /// Ma'lumotlar papkasi: `%APPDATA%\MJ_Fast_Get_Admin`.
+///
+/// `MJFG_ADMIN_DATA_DIR` o'rnatilgan bo'lsa, shu papka ishlatiladi. Bu sinov
+/// muhitini (`scripts\mjfg-setup.ps1`) haqiqiy admin ma'lumotlaridan ajratadi.
 pub fn data_dir() -> std::path::PathBuf {
-    dirs::data_dir()
-        .unwrap_or_else(std::env::temp_dir)
+    resolve_data_dir(std::env::var_os("MJFG_ADMIN_DATA_DIR"), dirs::data_dir())
+}
+
+/// Papkani aniqlash (sof funksiya: muhitga bog'liq emas, shuning uchun testlanadi).
+fn resolve_data_dir(
+    override_dir: Option<std::ffi::OsString>,
+    base: Option<std::path::PathBuf>,
+) -> std::path::PathBuf {
+    if let Some(p) = override_dir.filter(|p| !p.is_empty()) {
+        return p.into();
+    }
+    base.unwrap_or_else(std::env::temp_dir)
         .join("MJ_Fast_Get_Admin")
 }
 
@@ -63,17 +76,55 @@ pub fn run() {
             commands::delete_plan,
             commands::list_keys,
             commands::generate_keys,
+            commands::generate_device_key,
             commands::set_revoked,
             commands::server_settings,
             commands::save_server_settings,
             commands::test_server,
             commands::sync_now,
             commands::remove_device,
+            commands::list_orders,
+            commands::decide_order,
+            commands::bot_status,
+            commands::bot_start,
+            commands::bot_stop,
+            commands::bot_forget,
+            commands::bot_settings,
+            commands::save_bot_settings,
             commands::export_csv,
             commands::backup_db,
         ])
         .run(tauri::generate_context!());
     if let Err(e) = result {
         error!("admin panel xatosi: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn resolve_data_dir_uses_override_when_set() {
+        let p = resolve_data_dir(Some(OsString::from("/tmp/mjfg-test-admin")), None);
+        assert_eq!(p, PathBuf::from("/tmp/mjfg-test-admin"));
+    }
+
+    #[test]
+    fn resolve_data_dir_ignores_empty_override() {
+        let base = PathBuf::from("/base");
+        let p = resolve_data_dir(Some(OsString::new()), Some(base.clone()));
+        assert_eq!(p, base.join("MJ_Fast_Get_Admin"));
+    }
+
+    #[test]
+    fn resolve_data_dir_defaults_to_app_folder_under_base() {
+        let base = PathBuf::from("/base");
+        assert_eq!(
+            resolve_data_dir(None, Some(base.clone())),
+            base.join("MJ_Fast_Get_Admin")
+        );
     }
 }

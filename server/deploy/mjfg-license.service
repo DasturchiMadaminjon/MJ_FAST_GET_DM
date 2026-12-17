@@ -2,6 +2,7 @@
 #   sudo useradd --system --home /opt/mjfg mjfg
 #   sudo mkdir -p /opt/mjfg/data && sudo cp mjfg-license-server /opt/mjfg/ && sudo cp .env /opt/mjfg/
 #   sudo chown -R mjfg /opt/mjfg && sudo chmod 600 /opt/mjfg/.env
+#   (.env da: MJFG_BIND=127.0.0.1:8080 va MJFG_TRUST_PROXY=true — Caddy ortida; Caddyfile.systemd ga qarang)
 #   sudo cp mjfg-license.service /etc/systemd/system/ && sudo systemctl enable --now mjfg-license
 [Unit]
 Description=MJ Fast Get DM license server + Telegram bot

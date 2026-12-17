@@ -1,5 +1,7 @@
 # 📖 Foydalanuvchi yo'riqnomasi
 
+> Amaliy qadamlar (birinchi yuklash, fayl nomi qoidalari, brauzerdan avtomatik yuklash): [ISHLATISH_YORIQNOMASI.md](ISHLATISH_YORIQNOMASI.md). Obuna va kalitlar: [OBUNA_YORIQNOMASI.md](OBUNA_YORIQNOMASI.md).
+
 ## Asosiy oyna
 
 <img src="docs/screenshots/main-downloading.png" alt="Asosiy oyna" width="820" />

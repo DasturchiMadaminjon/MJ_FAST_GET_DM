@@ -1,0 +1,8 @@
+# Docker'siz o'rnatish uchun (server bevosita systemd'da, Caddy esa tizim paketi):
+#   sudo cp Caddyfile.systemd /etc/caddy/Caddyfile && sudo systemctl reload caddy
+# license.example.uz ni o'z domeningizga almashtiring (DNS A yozuvi VPS IP'siga).
+# .env da: MJFG_BIND=127.0.0.1:8080  va  MJFG_TRUST_PROXY=true
+license.example.uz {
+    encode gzip
+    reverse_proxy 127.0.0.1:8080
+}

@@ -7,9 +7,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use mjfg_license::api::{ImportKey, Stats};
+use mjfg_license::api::{
+    BotStatus, Contact, ImportKey, OrderView, PaymentCard, SettingsPayload, Stats,
+};
 use mjfg_license::vault::{self, SealedSecret};
-use mjfg_license::{now_secs, Issuer, KeyPair, LicensePayload, PlanTemplate};
+use mjfg_license::{
+    now_secs, Binding, DeviceId, DevicePayload, Issuer, KeyPair, LicensePayload, PlanTemplate,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{Customer, LocalKey, Store};
@@ -224,7 +228,12 @@ impl AdminCore {
         {
             return Err("bu kod boshqa tarifda ishlatilgan".into());
         }
-        self.store.save_plan(p).map_err(e)
+        let mut p = p.clone();
+        if p.binding == Binding::Device {
+            // Oflayn kalit faqat bitta kompyuterga bog'lanadi.
+            p.limits.max_devices = 1;
+        }
+        self.store.save_plan(&p).map_err(e)
     }
 
     // ── kalit generatsiyasi (oflayn) ──
@@ -250,6 +259,12 @@ impl AdminCore {
             .into_iter()
             .find(|p| p.id == plan_id)
             .ok_or("tarif topilmadi")?;
+        if plan.binding == Binding::Device {
+            return Err(
+                "bu oflayn tarif: kalit chiqarish uchun mijozning qurilma ID si kerak (Oflayn kalit bo'limi)"
+                    .into(),
+            );
+        }
         let count = count.clamp(1, 500);
         let now = now_secs();
         let mut out = Vec::with_capacity(count as usize);
@@ -278,6 +293,7 @@ impl AdminCore {
                 revoked: false,
                 revoke_reason: String::new(),
                 note: note.chars().take(200).collect(),
+                device_id: String::new(),
                 synced: false,
                 dirty: false,
                 devices: vec![],
@@ -286,6 +302,68 @@ impl AdminCore {
             out.push(lk);
         }
         Ok(out)
+    }
+
+    /// **Oflayn kalit** (`MJFG2`): bitta kompyuterga bog'langan, serversiz ishlaydi.
+    /// `device_id_text` — mijoz dasturidan olingan `MJ-XXXX-XXXX-XXXX-XXXX-CC`
+    /// (CRC tekshiriladi, xato ID da kalit chiqarilmaydi).
+    pub fn generate_device_key(
+        &self,
+        customer_id: i64,
+        plan_id: u16,
+        device_id_text: &str,
+        note: &str,
+    ) -> R<LocalKey> {
+        let issuer = self.with_session(|s| Ok(s.issuer.clone()))?;
+        let device = DeviceId::parse(device_id_text).map_err(e)?;
+        let customer = self
+            .store
+            .get_customer(customer_id)
+            .map_err(e)?
+            .ok_or("mijoz topilmadi")?;
+        let plan = self
+            .store
+            .list_plans()
+            .map_err(e)?
+            .into_iter()
+            .find(|p| p.id == plan_id)
+            .ok_or("tarif topilmadi")?;
+        if plan.binding != Binding::Device {
+            return Err("bu onlayn tarif: oflayn kalit uchun oflayn tarifni tanlang".into());
+        }
+        let now = now_secs();
+        let payload = DevicePayload::new(
+            Issuer::Admin,
+            customer.license_user_id(),
+            plan.id,
+            now,
+            plan.expires_at(now, None),
+            plan.limits,
+            device,
+        );
+        let key = payload.sign(&issuer).map_err(e)?;
+        let lk = LocalKey {
+            key_id: payload.key_id.clone(),
+            key: key.0,
+            customer_id: Some(customer.id),
+            customer_name: customer.name.clone(),
+            user_id: payload.user_id,
+            plan_id: plan.id,
+            plan_name: plan.name.clone(),
+            issued_at: now,
+            expires_at: payload.expires_at,
+            max_devices: 1,
+            issuer: "admin".into(),
+            revoked: false,
+            revoke_reason: String::new(),
+            note: note.chars().take(200).collect(),
+            device_id: device.to_string(),
+            synced: false,
+            dirty: false,
+            devices: vec![],
+        };
+        self.store.insert_key(&lk).map_err(e)?;
+        Ok(lk)
     }
 
     pub fn set_revoked(&self, key_id: &str, revoked: bool, reason: &str) -> R<()> {
@@ -462,6 +540,62 @@ impl AdminCore {
         Ok(rep)
     }
 
+    /// Bot buyurtmalari (server bilan ulanish kerak).
+    pub async fn orders(&self) -> R<Vec<OrderView>> {
+        self.client()?.orders().await
+    }
+
+    pub async fn decide_order(&self, id: i64, approve: bool) -> R<OrderView> {
+        self.client()?.decide_order(id, approve).await
+    }
+
+    // ── Telegram bot: token serverda shifrlab saqlanadi, panel uni qayta ko'rsatmaydi ──
+    pub async fn bot_status(&self) -> R<BotStatus> {
+        self.require_unlocked()?;
+        self.client()?.bot_status().await
+    }
+
+    /// «Saqlash va botni ishga tushirish». Token bo'sh bo'lsa — serverda saqlangan
+    /// (yoki muhit) tokendan yoqadi.
+    pub async fn bot_start(&self, token: Option<&str>) -> R<BotStatus> {
+        self.require_unlocked()?;
+        let token = token.map(str::trim).filter(|t| !t.is_empty());
+        self.client()?.bot_start(token).await
+    }
+
+    pub async fn bot_stop(&self) -> R<BotStatus> {
+        self.require_unlocked()?;
+        self.client()?.bot_stop().await
+    }
+
+    pub async fn bot_forget(&self) -> R<BotStatus> {
+        self.require_unlocked()?;
+        self.client()?.bot_forget().await
+    }
+
+    /// To'lov ma'lumoti va bot adminlari.
+    pub async fn bot_settings(&self) -> R<SettingsPayload> {
+        self.client()?.settings().await
+    }
+
+    pub async fn save_bot_settings(
+        &self,
+        payment_info: String,
+        admin_ids: Vec<i64>,
+        cards: Vec<PaymentCard>,
+        contacts: Vec<Contact>,
+    ) -> R<SettingsPayload> {
+        self.client()?
+            .put_settings(&SettingsPayload {
+                payment_info,
+                cards,
+                contacts,
+                admin_ids,
+                env_admin_ids: vec![],
+            })
+            .await
+    }
+
     pub async fn remove_device(&self, key_id: &str, device_hash: &str) -> R<()> {
         self.client()?.remove_device(key_id, device_hash).await?;
         for r in self.client()?.keys().await? {
@@ -559,6 +693,144 @@ mod tests {
         assert!(c.export_csv().unwrap().lines().count() == 7);
     }
 
+    // ───────── oflayn (qurilmaga bog'langan) kalitlar ─────────
+    const HASH: &str = "1db1b91c22aa0f3d5e6f708192a3b4c5";
+
+    fn dev_id() -> String {
+        mjfg_license::DeviceId::from_hash(HASH).unwrap().to_string()
+    }
+
+    fn customer(c: &AdminCore) -> i64 {
+        c.save_customer(&Customer {
+            id: 0,
+            name: "Ali".into(),
+            phone: "".into(),
+            telegram_id: Some(123),
+            note: "".into(),
+            created_at: 0,
+            key_count: 0,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn device_key_is_signed_by_issuer_bound_to_device_and_customer() {
+        let (c, _d) = core();
+        let pk = c.init("Master-Parol-1").unwrap();
+        let cid = customer(&c);
+        let k = c
+            .generate_device_key(cid, 13, &dev_id(), "telefonda")
+            .unwrap();
+        assert!(k.key.starts_with("MJFG2-"), "{}", k.key);
+        assert_eq!(k.device_id, dev_id());
+        assert_eq!((k.max_devices, k.issuer.as_str()), (1, "admin"));
+        assert!(k.expires_at > now_secs() + 364 * 86_400);
+        let trust = TrustStore::from_config(&mjfg_license::trust::TrustConfig {
+            issuer_public_keys: vec![pk],
+            server_public_keys: vec![],
+        })
+        .unwrap();
+        let p =
+            mjfg_license::DeviceKey::verify_for_device(&k.key, &trust, HASH, now_secs()).unwrap();
+        assert_eq!((p.user_id, p.plan_id, p.limits.max_devices), (123, 13, 1));
+        assert!(mjfg_license::DeviceKey::verify_for_device(
+            &k.key,
+            &trust,
+            "ffffffffffffffffffffffffffffffff",
+            now_secs()
+        )
+        .is_err());
+        // saqlangan va ro'yxatda qurilma ID bilan ko'rinadi
+        let stored = c.store.list_keys(None).unwrap();
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].device_id, dev_id());
+    }
+
+    #[test]
+    fn device_key_durations_follow_the_four_offline_plans() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let cid = customer(&c);
+        let now = now_secs();
+        for (plan, days) in [(11u16, 30u64), (12, 90), (13, 365)] {
+            let k = c.generate_device_key(cid, plan, &dev_id(), "").unwrap();
+            assert!(
+                k.expires_at >= now + days * 86_400 - 5 && k.expires_at <= now + days * 86_400 + 5,
+                "plan {plan}"
+            );
+        }
+        assert_eq!(
+            c.generate_device_key(cid, 14, &dev_id(), "")
+                .unwrap()
+                .expires_at,
+            0
+        );
+    }
+
+    #[test]
+    fn device_key_rejects_bad_id_online_plans_and_unknown_customer() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let cid = customer(&c);
+        let mut bad = dev_id();
+        bad.replace_range(3..4, if &bad[3..4] == "0" { "1" } else { "0" });
+        assert!(c
+            .generate_device_key(cid, 13, &bad, "")
+            .unwrap_err()
+            .contains("noto'g'ri"));
+        assert!(c.generate_device_key(cid, 13, "", "").is_err());
+        assert!(c
+            .generate_device_key(cid, 3, &dev_id(), "")
+            .unwrap_err()
+            .contains("onlayn"));
+        assert!(c.generate_device_key(999, 13, &dev_id(), "").is_err());
+        assert!(c.store.list_keys(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn online_generation_refuses_offline_plans() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let cid = customer(&c);
+        let e = c.generate_keys(cid, 13, None, 1, "").unwrap_err();
+        assert!(e.contains("oflayn") && e.contains("qurilma ID"), "{e}");
+        assert!(c.store.list_keys(None).unwrap().is_empty());
+    }
+
+    #[test]
+    fn every_device_key_is_unique_even_for_the_same_device() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let cid = customer(&c);
+        let a = c.generate_device_key(cid, 13, &dev_id(), "").unwrap();
+        let b = c.generate_device_key(cid, 13, &dev_id(), "").unwrap();
+        assert_ne!(a.key_id, b.key_id);
+        assert_ne!(a.key, b.key);
+    }
+
+    #[test]
+    fn offline_plan_is_always_single_device() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let mut p = c
+            .store
+            .list_plans()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == 13)
+            .unwrap();
+        p.limits.max_devices = 5;
+        c.save_plan(&p).unwrap();
+        let saved = c
+            .store
+            .list_plans()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.id == 13)
+            .unwrap();
+        assert_eq!(saved.limits.max_devices, 1);
+    }
+
     #[test]
     fn plan_validation() {
         let (c, _d) = core();
@@ -569,7 +841,7 @@ mod tests {
         p.code = "vip".into();
         p.limits.max_devices = 5;
         c.save_plan(&p).unwrap();
-        assert_eq!(c.store.list_plans().unwrap().len(), 5);
+        assert_eq!(c.store.list_plans().unwrap().len(), 9);
     }
 
     #[test]
@@ -584,5 +856,50 @@ mod tests {
             .block_on(c.sync())
             .unwrap_err()
             .contains("server manzili"));
+    }
+
+    #[test]
+    fn orders_and_bot_settings_require_server_settings() {
+        let (c, _d) = core();
+        c.init("Master-Parol-1").unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let e = rt.block_on(c.orders()).unwrap_err();
+        assert!(e.contains("server manzili"), "{e}");
+        assert!(rt
+            .block_on(c.decide_order(1, true))
+            .unwrap_err()
+            .contains("server manzili"));
+        assert!(rt
+            .block_on(c.bot_settings())
+            .unwrap_err()
+            .contains("server manzili"));
+        assert!(rt
+            .block_on(c.save_bot_settings("x".into(), vec![1], vec![], vec![]))
+            .unwrap_err()
+            .contains("server manzili"));
+    }
+
+    #[test]
+    fn bot_controls_require_unlock_and_server_settings() {
+        let (c, _d) = core();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // vault ochilmagan
+        assert!(rt.block_on(c.bot_status()).is_err());
+        assert!(rt.block_on(c.bot_start(Some("1:x"))).is_err());
+        c.init("Master-Parol-1").unwrap();
+        for e in [
+            rt.block_on(c.bot_status()).unwrap_err(),
+            rt.block_on(c.bot_start(None)).unwrap_err(),
+            rt.block_on(c.bot_stop()).unwrap_err(),
+            rt.block_on(c.bot_forget()).unwrap_err(),
+        ] {
+            assert!(e.contains("server manzili"), "{e}");
+        }
     }
 }

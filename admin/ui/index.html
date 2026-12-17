@@ -38,6 +38,7 @@
         <button class="nav" data-page="customers">👥 Mijozlar</button>
         <button class="nav" data-page="keys">🔑 Kalitlar</button>
         <button class="nav" data-page="plans">📦 Tariflar</button>
+        <button class="nav" data-page="orders">🧾 Buyurtmalar</button>
         <button class="nav" data-page="server">🌐 Server</button>
         <button class="nav" data-page="settings">⚙ Sozlamalar</button>
       </nav>
@@ -57,6 +58,7 @@
           <h3>Tezkor amallar</h3>
           <div class="row-btns">
             <button class="btn primary" data-action="new-key">＋ Kalit yaratish</button>
+            <button class="btn" data-action="new-devkey">💻 Oflayn kalit</button>
             <button class="btn" data-action="new-customer">＋ Mijoz qo'shish</button>
             <button class="btn" data-action="goto-server">🌐 Server sozlamalari</button>
           </div>
@@ -91,6 +93,7 @@
           </select>
           <input id="key-search" class="search" placeholder="key_id yoki izoh…" />
           <button class="btn primary" data-action="new-key">＋ Kalit</button>
+          <button class="btn" data-action="new-devkey" title="Mijozning Qurilma ID si bo'yicha, internetsiz ishlaydigan kalit">💻 Oflayn kalit</button>
         </div>
         <table class="grid">
           <thead><tr><th>Key ID</th><th>Mijoz</th><th>Tarif</th><th>Berilgan</th><th>Tugaydi</th><th>Qurilma</th><th>Holat</th><th>Manba</th><th></th></tr></thead>
@@ -111,6 +114,18 @@
         <p class="muted small">Har bir tarifning cheklovlari kalit ichiga imzo bilan yoziladi. Tarifni o'zgartirsangiz, faqat <b>yangi</b> kalitlarga ta'sir qiladi. Sinxronlashda tariflar serverga (Telegram botga) ham yuboriladi.</p>
       </section>
 
+      <!-- Buyurtmalar (bot orqali) -->
+      <section class="page hidden" id="page-orders">
+        <h2>Buyurtmalar (Telegram bot)</h2>
+        <p class="muted small">Mijoz botda tarif tanlab, to'lov chekini yuboradi. <b>Tasdiqlash tugmasi faqat chek kelgandan keyin</b> ishlaydi. Tasdiqlansa kalit avtomatik yaratiladi va mijozga botda yuboriladi. Server bilan ulanish kerak.</p>
+        <div class="row-btns"><button class="btn" id="btn-orders-refresh" type="button">⟳ Yangilash</button></div>
+        <table class="grid">
+          <thead><tr><th>#</th><th>Mijoz</th><th>Telegram</th><th>Tarif</th><th>Narx</th><th>Sana</th><th>Chek</th><th>Holat</th><th></th></tr></thead>
+          <tbody id="orders-body"></tbody>
+        </table>
+        <p id="orders-empty" class="muted small hidden">Buyurtma yo'q.</p>
+      </section>
+
       <!-- Server -->
       <section class="page hidden" id="page-server">
         <h2>Litsenziya serveri</h2>
@@ -126,6 +141,68 @@
           <p class="muted small">Token master parol bilan shifrlangan holda saqlanadi.</p>
         </form>
         <div class="panel"><h3>Oxirgi natija</h3><pre id="srv-out" class="out">—</pre></div>
+        <div class="panel" id="bot-run">
+          <h3>🤖 Telegram bot — ishga tushirish</h3>
+          <p id="bot-state" class="small" aria-live="polite">Holat yuklanmoqda…</p>
+          <form id="form-bot-token" class="form">
+            <label>Bot tokeni (<a href="https://t.me/BotFather" target="_blank" rel="noopener">@BotFather</a> bergan)
+              <input id="bot-token" type="password" autocomplete="off" spellcheck="false" placeholder="123456789:AA…" />
+            </label>
+            <div class="row-btns">
+              <button class="btn primary" type="submit" id="bot-save">💾 Saqlash va botni ishga tushirish</button>
+              <button class="btn" type="button" id="bot-stop">⏹ To'xtatish</button>
+              <button class="btn danger" type="button" id="bot-forget">🗑 Tokenni o'chirish</button>
+            </div>
+          </form>
+          <p class="muted small">Token serverga yuboriladi, <b>shifrlangan</b> holda saqlanadi va bot server qayta ishga tushmasdan yangi token bilan ishlay boshlaydi. Token qayta ko'rsatilmaydi va logga yozilmaydi. Bitta token bilan faqat <b>bitta</b> server ishlasin (ikkinchisi Telegram'da 409 xatosini beradi). Token chatga/ekranga tushib qolsa — BotFather'da <code>/revoke</code> qiling.</p>
+        </div>
+        <div class="panel">
+          <h3>🤖 Bot sozlamalari</h3>
+          <p class="muted small">Bu ma'lumotlar serverda saqlanadi va bot buyurtma berayotgan mijozga darhol shuni ko'rsatadi (qayta ishga tushirish shart emas).</p>
+          <h4>💳 To'lov kartalari</h4>
+          <table class="grid">
+            <thead><tr><th>ID</th><th>Nomi</th><th>Karta raqami</th><th>Egasi</th><th>Mijozga ko'rinadi</th><th></th></tr></thead>
+            <tbody id="cards-body"></tbody>
+          </table>
+          <p id="cards-empty" class="muted small hidden">Karta yo'q. Quyida qo'shing. Karta bo'lmasa mijozga pastdagi izoh matni (yoki serverdagi standart) ko'rsatiladi.</p>
+          <form id="form-card" class="form">
+            <label>Karta raqami <input id="card-number" inputmode="numeric" placeholder="8600 1234 5678 9012" autocomplete="off" /></label>
+            <label>Karta egasi <input id="card-holder" maxlength="60" placeholder="Ism Familiya" /></label>
+            <label>Nomi (ixtiyoriy) <input id="card-label" maxlength="30" placeholder="Uzcard / Humo / Kapital" /></label>
+            <div class="row-btns">
+              <button class="btn primary" type="submit" id="card-submit">＋ Karta qo'shish</button>
+              <button class="btn hidden" type="button" id="card-cancel">Bekor qilish</button>
+            </div>
+          </form>
+          <h4>📞 Admin bilan aloqa (mijoz botda <code>/aloqa</code> orqali ko'radi)</h4>
+          <table class="grid">
+            <thead><tr><th>ID</th><th>Nomi</th><th>Turi</th><th>Telegram havola / telefon</th><th>Mijozga ko'rinadi</th><th></th></tr></thead>
+            <tbody id="contacts-body"></tbody>
+          </table>
+          <p id="contacts-empty" class="muted small hidden">Aloqa yo'q. Quyida qo'shing: Telegram (<code>@foydalanuvchi</code> yoki <code>t.me/…</code>) yoki telefon raqami.</p>
+          <form id="form-contact" class="form">
+            <label>Telegram havola yoki telefon <input id="contact-value" placeholder="@madaminjon yoki +998 90 123 45 67" autocomplete="off" /></label>
+            <label>Nomi (ixtiyoriy) <input id="contact-label" maxlength="30" placeholder="Admin / Sotuv bo'limi" /></label>
+            <div class="row-btns">
+              <button class="btn primary" type="submit" id="contact-submit">＋ Aloqa qo'shish</button>
+              <button class="btn hidden" type="button" id="contact-cancel">Bekor qilish</button>
+            </div>
+          </form>
+          <form id="form-bot" class="form">
+            <label>Qo'shimcha izoh (kartalar ostida ko'rsatiladi) — masalan "Izohga buyurtma raqamini yozing"
+              <textarea id="bot-pay" rows="3" maxlength="1000" placeholder="Izohga buyurtma raqamini yozing"></textarea>
+            </label>
+            <label>Qo'shimcha adminlar (Telegram ID, vergul bilan)
+              <input id="bot-admins" placeholder="123456789, 987654321" />
+            </label>
+            <p class="muted small" id="bot-env-admins"></p>
+            <div class="row-btns">
+              <button class="btn primary" type="submit">Izoh va adminlarni saqlash</button>
+              <button class="btn" type="button" id="btn-bot-load">⟳ Serverdan olish</button>
+            </div>
+            <p class="muted small">Telegram ID ni mijoz botda <code>/id</code> yozib bilib oladi. Bo'sh to'lov ma'lumoti — serverdagi standart matn qaytadi.</p>
+          </form>
+        </div>
       </section>
 
       <!-- Sozlamalar -->
@@ -189,6 +266,12 @@
         <label>Maks. ulanish <input id="plan-conns" type="number" min="1" max="32" required /></label>
         <label>Parallel yuklash <input id="plan-conc" type="number" min="1" max="16" required /></label>
       </div>
+      <label>Turi
+        <select id="plan-binding">
+          <option value="online">Onlayn — server qurilmalarni hisoblaydi (MJFG1)</option>
+          <option value="device">Oflayn — bitta kompyuterga bog'langan, serversiz (MJFG2)</option>
+        </select>
+      </label>
       <label class="check"><input type="checkbox" id="plan-browser" /> Brauzer integratsiyasi</label>
       <label class="check"><input type="checkbox" id="plan-active" /> Sotuvda (botda ko'rinadi)</label>
       <div class="modal-actions"><button type="button" class="btn ghost" data-close>Bekor</button><button class="btn primary" type="submit">Saqlash</button></div>
@@ -209,6 +292,20 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-devgen" class="modal">
+    <form id="form-devgen">
+      <h2>💻 Oflayn kalit</h2>
+      <p class="muted small">Mijoz dasturda 🔑 Obuna oynasidan <b>Qurilma ID</b> sini yuboradi (<span class="mono">MJ-XXXX-XXXX-XXXX-XXXX-XX</span>). Kalit faqat shu kompyuterda ishlaydi va internet talab qilmaydi.</p>
+      <label>Mijoz <select id="dev-customer" required></select></label>
+      <label>Tarif <select id="dev-plan" required></select></label>
+      <label>Qurilma ID <input id="dev-id" class="mono" required maxlength="40" autocomplete="off" spellcheck="false" placeholder="MJ-1DB1-B91C-22AA-0F3D-5E" /></label>
+      <div id="dev-id-state" class="small muted" aria-live="polite">&nbsp;</div>
+      <label>Izoh <input id="dev-note" maxlength="200" placeholder="masalan: Click to'lov #1234" /></label>
+      <p class="muted small">⚠ Oflayn kalitni serversiz bekor qilib bo'lmaydi. Kompyuter qayta o'rnatilsa (Windows), Qurilma ID o'zgaradi — yangi kalit kerak bo'ladi.</p>
+      <div class="modal-actions"><button type="button" class="btn ghost" data-close>Bekor</button><button class="btn primary" type="submit" id="dev-submit">🔑 Yaratish</button></div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-result" class="modal">
     <form method="dialog">
       <h2>Kalitlar tayyor</h2>
@@ -222,7 +319,7 @@
     <form method="dialog">
       <h2>Qurilmalar</h2>
       <p id="dev-head" class="muted small"></p>
-      <table class="grid"><thead><tr><th>Nomi</th><th>Versiya</th><th>Birinchi</th><th>Oxirgi</th><th></th></tr></thead><tbody id="dev-body"></tbody></table>
+      <table class="grid"><thead><tr><th>Nomi</th><th>Qurilma ID</th><th>Versiya</th><th>Birinchi</th><th>Oxirgi</th><th></th></tr></thead><tbody id="dev-body"></tbody></table>
       <div class="modal-actions"><button class="btn primary">Yopish</button></div>
     </form>
   </dialog>

@@ -12,7 +12,7 @@ name = "mjfg-license-server"
 path = "src/main.rs"
 
 [dependencies]
-mjfg-license = { path = "../crates/license", default-features = false }
+mjfg-license = { path = "../crates/license", default-features = false, features = ["vault"] }
 axum = "0.8"
 tokio = { workspace = true, features = ["signal"] }
 reqwest = { workspace = true, features = ["json"] }

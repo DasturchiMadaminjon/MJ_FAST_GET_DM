@@ -55,6 +55,15 @@ async fn main() {
                         .collect::<Vec<_>>()
                         .join("\n")
                 }),
+            // devkey <mijoz_id> <tarif_id> <qurilma_ID> — oflayn (MJFG2) kalit
+            "devkey" => core
+                .generate_device_key(
+                    a[3].parse().map_err(|_| "mijoz_id")?,
+                    a[4].parse().map_err(|_| "tarif_id")?,
+                    &a[5],
+                    "cli",
+                )
+                .map(|k| format!("{} {}", k.key_id, k.key)),
             "revoke" => core
                 .set_revoked(&a[3], true, a.get(4).map(String::as_str).unwrap_or(""))
                 .map(|_| "ok".into()),

@@ -63,6 +63,14 @@ brendidan foydalanish, foydalanuvchini kuzatish yoki telemetriya.
 | **G-23** Shaxsiy kalitlar shifrlangan | Admin issuer kaliti va server tokeni faqat vault'da (Argon2id + ChaCha20-Poly1305). `KeyPair` ning `Debug` chiqishida urug' ko'rinmaydi. Vault qulflangan bo'lsa, ma'lumot berilmaydi. | `vault_init_lock_unlock_and_wrong_password`, `debug_does_not_leak_seed`, `seal_open_round_trip_and_wrong_password` |
 | **G-24** Bot xavfsizligi | Bot faqat shaxsiy chatda ishlaydi. Admin amallari `TELEGRAM_ADMIN_IDS` bilan cheklangan. Buyurtma faqat `pending` holatdan bir marta o'tadi. Sinov kaliti har bir akkauntga bir marta beriladi. | `group_chats_are_ignored`, `purchase_flow_with_receipt_and_admin_approval`, `trial_is_given_only_once` |
 | **G-25** Mijoz noyobligi | Har bir yaratilgan kalitning `key_id` tasodifiy va takrorlanmas. Kalitga mijoz (`user_id`) va tarif (`plan_id`, `limits`) yoziladi. | `generated_keys_are_unique_signed_and_bound_to_customer_and_plan`, `each_key_gets_unique_id` |
+| **G-26** Sinov sirlari ajratilgan | Sinov build'i `config/license-trust.json` ni vaqtincha almashtiradi va **doim** asl baytlariga qaytaradi (`finally`). Sinov sirlari faqat `.devdata/` da, sinov paneli `MJFG_ADMIN_DATA_DIR` bilan alohida papkada ishlaydi. | `admin/src-tauri/src/lib.rs::tests::resolve_data_dir_*`, `scripts/mjfg-setup.ps1::Build-ClientWithTrust` |
+| **G-27** Chek bo'lmasa tasdiq yo'q | Buyurtma faqat `receipt_at` mavjud bo'lsa tasdiqlanadi. Qoida `LicenseService::decide_order` da (bot, admin API va panel uchun bitta joy); tugmalarni yashirish yetarli emas. Kalit chiqarilmasa buyurtma `pending` ga qaytadi. Rad etish chek bo'lmasa ham mumkin. | `approve_without_receipt_is_refused_and_nothing_is_issued`, `failed_key_issue_reopens_the_order`, `approving_before_receipt_is_refused_even_with_a_stale_button`, `panel_cannot_approve_without_receipt_but_can_after` |
+| **G-28** Sozlamalar bazada, bir manba | To'lov ma'lumoti va qo'shimcha adminlar `kv` da; bot va HTTP bitta `Settings` orqali o'qiydi/yozadi. `.env` adminlarini o'chirib bo'lmaydi (qulflanib qolmaslik uchun). Qaror xabari bir marta yetkaziladi (`mark_order_notified`). | `env_admin_cannot_be_removed_but_extra_can`, `settings_roundtrip_and_validation`, `decision_made_elsewhere_is_delivered_to_the_customer_exactly_once` |
+| **G-29** Pul yuboriladigan ma'lumot tekshiriladi | Karta raqami faqat raqamlar (13–19) va Luhn bo'yicha to'g'ri bo'lsa qabul qilinadi; takroriy karta rad etiladi. Telegram havola `https://t.me/<nom>` ga keltiriladi, boshqa domen va telefon noto'g'ri bo'lsa rad etiladi. Ro'yxat saqlashda hammasi avval tekshiriladi, xato bo'lsa hech narsa yozilmaydi. Audit jurnaliga to'liq karta raqami yozilmaydi. | `card_number_typos_are_rejected`, `invalid_contacts_are_rejected`, `settings_cards_roundtrip_and_atomic_failure`, `card_commands_are_admin_only_and_audited_without_the_number` |
+| **G-30** Kalit turlari imzo domeni bilan ajratilgan | Onlayn kalit (`MJFG1`), lease va oflayn kalit (`MJFG2`) har biri **o'z domen belgisi** bilan imzolanadi (`MJFG-KEY-v1`, `MJFG-LEASE-v1`, `MJFG-DKEY-v1`). Bir tur uchun berilgan imzo boshqasida o'tmaydi; `MJFG2` onlayn aktivatsiyadan o'tmaydi va aksincha. | `signature_domain_is_separate_from_online_keys`, `online_and_offline_formats_are_not_interchangeable`, `offline_key_is_not_accepted_by_online_activation` |
+| **G-31** Qurilma ID faqat OS mashina ID dan | Oflayn kalit bog'lanadigan **Qurilma ID** = qurilma xeshining dastlabki 64 biti (`MJ-XXXX-XXXX-XXXX-XXXX-CC`, CRC-8 bilan). Kompyuter nomi yoki foydalanuvchi kiritgan matn ishtirok etmaydi. 8 hex (32 bit) emas: qo'pol kuch bilan soxtalashtirish mumkin bo'lmasligi uchun 64 bit. Yozish xatosi CRC bilan ushlanadi: xato ID ga kalit chiqarilmaydi. | `device_id_uses_first_64_bits_of_the_hash`, `device_id_typo_is_detected_by_check_digits`, `device_key_rejects_bad_id_online_plans_and_unknown_customer` |
+| **G-32** Oflayn kalit: bitta kompyuter, tekshiruv tartibi qat'iy | `MJFG2` kalitida qurilma imzolangan baytlar ichida, limit doim 1. Mijoz **imzo → qurilma → muddat** tartibida, serversiz tekshiradi. Soat orqaga surilsa muddatli kalit bloklanadi, umrbod esa yo'q. Oflayn tarif onlayn yo'l bilan, onlayn tarif oflayn yo'l bilan kalit chiqara olmaydi. Oflayn tarif turini keyin o'zgartirib bo'lmaydi (berilgan kalitlar buzilmasin). | `key_works_only_on_its_own_device`, `device_binding_cannot_be_edited_without_the_signing_key`, `offline_key_does_not_work_on_another_device`, `clock_rollback_blocks_timed_offline_keys_but_not_lifetime`, `online_generation_refuses_offline_plans`, `online_issue_refuses_device_plans` |
+| **G-33** Bot tokeni shifrlangan va tasdiqlangandan keyin saqlanadi | Panel tokenni serverga yuboradi; server `getMe` bilan tekshiradi, keyin Argon2id + ChaCha20-Poly1305 bilan (kalit server shaxsiy kalitidan) shifrlab saqlaydi. Token API javobida, logda, auditda va xato matnida **yo'q**. Yaroqsiz token ishlab turgan botni to'xtatmaydi va hech narsani o'zgartirmaydi. Bot almashganda Telegram `offset` nolga tushadi. Bitta vaqtda faqat bitta polling. | `valid_token_starts_polling_and_is_stored_encrypted`, `failed_replacement_keeps_the_running_bot_and_the_old_token`, `unknown_token_is_not_saved_and_does_not_start`, `saved_token_survives_a_restart_and_wrong_server_key_cannot_open_it`, `offset_resets_only_when_the_bot_changes`, `bot_start_validates_saves_and_never_echoes_the_token` |
 
 ---
 
@@ -88,6 +96,7 @@ brendidan foydalanish, foydalanuvchini kuzatish yoki telemetriya.
 | `CLOCK_SKEW` | 3600 s | `app/license.rs` | Soat chetlanishiga ruxsat |
 | `FREE_LIMITS` | 2 ulanish, 1 parallel, brauzer yo'q | `license/plan.rs` | |
 | Rate limit | 30/daqiqa/IP | server `.env` | |
+| `MJFG_ADMIN_DATA_DIR` | (bo'sh = `%APPDATA%\\MJ_Fast_Get_Admin`) | `admin/src-tauri/src/lib.rs` | Faqat sinov uchun; bo'sh qiymat e'tiborga olinmaydi |
 | Argon2id | m=19 MiB, t=2, p=1 | `license/vault.rs` | Faqat oshirish mumkin (mavjud vault salt bilan ochiladi) |
 
 ---
@@ -229,8 +238,13 @@ qarorlarni `segmenter` dan oladi. `app` faqat orkestratsiya qiladi.
 8. ❌ Kodga token yoki parol yozish (G-15). Ular faqat `.env` da va GitHub Secrets'da saqlanadi.
 9. ❌ Mijozda imzosiz "bypass" rejimi yoki `MJFG_TRUST_FILE` ni relizda yoqish (G-22).
 10. ❌ Qurilmalar limitini tranzaksiyadan tashqarida tekshirish (G-19 poyga holati).
+    ❌ `MJFG1`, lease va `MJFG2` uchun bitta imzo domenidan foydalanish (G-30).
+    ❌ Qurilma ID ni kompyuter nomidan yoki 64 bitdan qisqa izdan hosil qilish (G-31).
+    ❌ Bot tokenini ochiq matnda saqlash, javob/log/auditga yozish yoki tekshirilmagan tokenni saqlash (G-33).
 11. ❌ Lease muddatini `license_expires` dan uzun qilish yoki oflayn muddatni cheksiz qilish (G-20).
 12. ❌ Shaxsiy kalitni (`seed`) log, xato xabari yoki UI'ga chiqarish (G-23).
+13. ❌ Sinov skriptida `config/license-trust.json` ni tiklamasdan qoldirish yoki sinov kalitlarini commit qilish (G-26).
+14. ❌ Chek yuborilmagan buyurtmani tasdiqlash yoki shu qoidani faqat UI tugmasi bilan (serverdan tashqarida) ta'minlash (G-27).
 
 ---
 

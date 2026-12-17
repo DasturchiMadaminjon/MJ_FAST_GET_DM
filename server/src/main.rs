@@ -8,10 +8,12 @@
 //! Sozlamalar: muhit o'zgaruvchilari (server/.env.example ga qarang).
 
 mod bot;
+mod botctl;
 mod config;
 mod db;
 mod http;
 mod service;
+mod settings;
 mod telegram;
 
 use std::net::SocketAddr;
@@ -68,21 +70,26 @@ async fn serve(cfg: Config) -> Result<(), String> {
         warn!("MJFG_ADMIN_TOKEN yo'q — admin API va admin panel sinxronizatsiyasi o'chiq");
     }
 
-    if cfg.telegram_token.is_empty() {
-        warn!("TELEGRAM_BOT_TOKEN yo'q — bot ishga tushmaydi");
-    } else {
-        let api = Arc::new(telegram::HttpTelegram::new(&cfg.telegram_token)?);
-        let b = Arc::new(bot::Bot::new(
-            api,
-            svc.clone(),
-            cfg.telegram_admin_ids.clone(),
-            cfg.payment_info.clone(),
-        ));
-        tokio::spawn(bot::run(b));
-    }
+    // Bot: panelda saqlangan (shifrlangan) token, bo'lmasa TELEGRAM_BOT_TOKEN. Token
+    // paneldan o'zgartirilsa, bot server qayta ishga tushmasdan almashadi.
+    let bot = botctl::BotController::new(
+        svc.clone(),
+        cfg.telegram_admin_ids.clone(),
+        cfg.payment_info.clone(),
+        cfg.telegram_token.clone(),
+        Arc::new(botctl::HttpFactory),
+    );
+    tokio::spawn(bot.clone().boot(std::time::Duration::from_secs(30), 20));
 
+    let settings = Arc::new(settings::Settings::new(
+        svc.db.clone(),
+        cfg.telegram_admin_ids.clone(),
+        cfg.payment_info.clone(),
+    ));
     let state = AppState {
         svc,
+        settings,
+        bot,
         admin_token: Arc::new(cfg.admin_token.clone()),
         trust_proxy: cfg.trust_proxy,
         limiter: Arc::new(RateLimiter::new(cfg.rate_limit_per_min)),

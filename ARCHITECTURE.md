@@ -165,9 +165,12 @@ admin/ (Tauri)          server/ (axum + bot)              app/ (mijoz)
 | Ishonch | `crates/license/src/trust.rs` | Ishonchli ochiq kalitlar (bir nechtasi — rotation uchun) |
 | Vault | `crates/license/src/vault.rs` | Argon2id → ChaCha20-Poly1305 |
 | Qurilma | `crates/license/src/device.rs` | SHA-256(tuz + mashina ID) |
+| Oflayn kalit | `crates/license/src/devkey.rs` | `MJFG2`: 40 bayt payload (+ qurilma izi) + Ed25519, alohida imzo domeni; `DeviceId` (`MJ-XXXX-XXXX-XXXX-XXXX-CC`) |
+| Bot boshqaruvchisi | `server/src/botctl.rs` | Bot tokenini shifrlab saqlash, `getMe` bilan tekshirish, botni issiq ishga tushirish/almashtirish/to'xtatish, server yoqilganda qayta urinish |
 | Xizmat | `server/src/service.rs` | activate, validate, issue, import, revoke — HTTP va bot uchun **bir xil** |
 | HTTP | `server/src/http.rs` | Marshrutlar, xato kodlari, rate limit, admin auth |
-| Bot | `server/src/bot.rs` | Buyruqlar, buyurtmalar, tasdiqlash; `TelegramApi` trait (testda mock) |
+| Bot | `server/src/bot.rs` | Buyruqlar, buyurtmalar, tasdiqlash; `TelegramApi` trait (testda mock); `run_jobs` fon vazifalari |
+| Sozlamalar | `server/src/settings.rs` | To'lov kartalari, admin aloqalari (Telegram/telefon), izoh va qo'shimcha adminlar (bazada, `kv`), `.env` standart. Bot va HTTP **bir xil** nusxani ishlatadi. Ro'yxatlar saqlashdan oldin to'liq tekshiriladi |
 | Admin yadrosi | `admin/src-tauri/src/core.rs` | Vault sessiyasi, kalit generatsiyasi, sinxronlash |
 | Mijoz | `app/src-tauri/src/license.rs` | Aktivatsiya, heartbeat, holatni hisoblash |
 
@@ -190,6 +193,40 @@ admin/ (Tauri)          server/ (axum + bot)              app/ (mijoz)
 
 Qarama-qarshilik bo'lsa, yuborilmagan lokal o'zgarish (`dirty`) ustun turadi.
 
+**Oflayn kalit (`MJFG2`, tariflar `off_month`, `off_3month`, `off_year`, `off_lifetime`):**
+1. Mijoz dasturda 🔑 Obuna → **Qurilma ID** ni ko'radi (yoki "Telegram bot orqali olish" havolasi `?start=d_<ID>` uni botga o'zi uzatadi).
+2. Admin panel → **💻 Oflayn kalit** (yoki bot: buyurtma → chek → tasdiq; `/issue <tg_id> <tarif> <qurilma_ID>`): ID CRC bilan tekshiriladi, kalit issuer kaliti bilan imzolanadi.
+3. Mijoz kalitni joylaydi. `evaluate_device`: imzo (`trust.issuer_keys` yoki `server_keys`) → qurilma → muddat. Server ham, lease ham kerak emas.
+4. Cheklov: serversiz bekor qilib bo'lmaydi (serverda `revoked` belgisi saqlanadi, mijoz uni tekshirmaydi); Windows qayta o'rnatilsa Qurilma ID o'zgaradi va yangi kalit kerak.
+
+**Bot tokeni (admin panel → Server):** `POST /admin/v1/bot/start {token}` → `BotController::apply_token`: shakl tekshiruvi → `getMe` → shifrlab `kv` ga yozish → eski pollingni to'xtatib yangisini ishga tushirish. `GET /admin/v1/bot` holat (tokensiz), `POST /admin/v1/bot/stop`, `DELETE /admin/v1/bot/token`. Ustuvorlik: panel tokeni → `TELEGRAM_BOT_TOKEN`.
+
+**Buyurtma oqimi (bot va admin panel uchun yagona):**
+1. Mijoz botda tarif tanlaydi → `orders` da `pending`, `receipt_at = NULL`. Adminlarga tugmasiz xabar ("chek kutilmoqda").
+2. Mijoz rasm yuboradi → `set_order_receipt`; adminlarga chek va ✅/❌ tugmalari.
+3. Qaror (bot tugmasi yoki `POST /admin/v1/orders/{id}/approve|reject`) → `LicenseService::decide_order`: chek bo'lmasa tasdiqlash rad etiladi; tasdiqlansa kalit chiqariladi va buyurtmaga bog'lanadi (xato bo'lsa `reopen_order`).
+4. Mijozga xabar `Bot::deliver_order_notice` orqali yuboriladi. `mark_order_notified` faqat birinchi chaqiruvda `true` qaytaradi, shuning uchun qaror botda ham, panelda ham qabul qilinsa xabar **bir marta** boradi. Panel qarorini `run_jobs` (≤ 15 s) yetkazadi.
+
+**Fon vazifalari (`bot::run_jobs` → `Bot::tick`):** yetkazilmagan qarorlar; yangi qurilmalar (`devices_since` + `kv` watermark va `devn:` belgisi); muddat eslatmalari (`rem3:`, `rem0:` belgilari). Birinchi ishga tushishda watermark hozirgi vaqtga qo'yiladi, shuning uchun mavjud qurilmalar haqida xabar bormaydi.
+
+### Yig'ish va sinash avtomatlashtirilishi
+
+`YIGISH_VA_SINASH.bat` → `scripts/mjfg-setup.ps1` (PowerShell 5.1+, faqat ASCII, CRLF).
+
+| Menyu | Vazifasi |
+|---|---|
+| 2 sinov muhiti | server + `admin_cli` yig'ish → vault (`init`) → `server trust` → trust bilan mijoz yig'ish → server ishga tushirish → demo mijoz/kalit → oynalar |
+| 3 sinov | 13 ta API tekshiruvi (aktivatsiya, `device_limit`, `bad_key`, admin 401/200, `issue`, `revoked`) |
+| 5 production | haqiqiy `config/license-trust.json` va `https://` server manzili bilan `--release`, `dist/release/` + SHA-256 |
+| 9 brauzer | `installer/install-native-host.ps1` ni build qilingan `mjfg-native-host.exe` yo'li bilan chaqiradi |
+
+**Invariantlar:**
+- Sinov sirlari (parol, token, vault, baza) faqat `.devdata/` da; sinov EXE'lari `dist/test/` da. Ikkalasi `.gitignore` da.
+- Sinov build'ida `config/license-trust.json` vaqtincha almashtiriladi va `finally` blokida **asl baytlariga** qaytariladi (sinov kalitlari commit'ga tushmasligi uchun).
+- Sinov paneli `MJFG_ADMIN_DATA_DIR=.devdata/admin` bilan ishga tushadi; haqiqiy `%APPDATA%\MJ_Fast_Get_Admin` ga tegmaydi.
+- Server `dist/test/` dan ishga tushadi (cargo `target/` dagi faylni qulflab qo'ymasligi uchun).
+- Muhit o'zgaruvchilari (token, parol) faqat kerakli jarayon uchun o'rnatiladi va keyin tiklanadi.
+
 ## 11. Kengaytirish nuqtalari (roadmap)
 
 | Imkoniyat | Qayerga qo'shiladi |
@@ -209,3 +246,5 @@ Qarama-qarshilik bo'lsa, yuborilmagan lokal o'zgarish (`dirty`) ustun turadi.
 |---|---|---|
 | 2026-12-11 | v0.1.0: dvigatel, ilova, kengaytma, CI | MJ |
 | 2026-12-15 | v0.2.0: obuna tizimi (license crate, server + bot, admin panel, mijoz integratsiyasi) | MJ |
+| 2026-12-16 | Oflayn kalit `MJFG2` (oy / 3 oy / yil / umrbod), bot tokenini paneldan shifrlab saqlash va issiq ishga tushirish, `server/deploy/DEPLOY_VPS.md` | MJ |
+| 2026-12-15 | Yig'ish va sinash vositasi (`YIGISH_VA_SINASH.bat`), `MJFG_ADMIN_DATA_DIR`, amaliy yo'riqnomalar | MJ |

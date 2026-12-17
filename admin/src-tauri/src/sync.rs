@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use mjfg_license::api::{
-    ApiError, ImportKey, ImportKeysRequest, ImportKeysResponse, KeyRecord, PlansPayload,
-    RevokeRequest, Stats,
+    ApiError, BotStatus, ImportKey, ImportKeysRequest, ImportKeysResponse, KeyRecord, OrderView,
+    PlansPayload, RevokeRequest, SettingsPayload, Stats,
 };
 use mjfg_license::PlanTemplate;
 use serde::de::DeserializeOwned;
@@ -123,5 +123,66 @@ impl ServerClient {
         )
         .await
         .map(|_| ())
+    }
+
+    pub async fn orders(&self) -> Result<Vec<OrderView>, String> {
+        self.get("/admin/v1/orders?limit=200").await
+    }
+
+    /// Buyurtmani tasdiqlaydi (`approve = true`) yoki rad etadi.
+    pub async fn decide_order(&self, id: i64, approve: bool) -> Result<OrderView, String> {
+        let verb = if approve { "approve" } else { "reject" };
+        self.post(
+            &format!("/admin/v1/orders/{id}/{verb}"),
+            &serde_json::json!({}),
+        )
+        .await?
+        .ok_or_else(|| "bo'sh javob".into())
+    }
+
+    pub async fn settings(&self) -> Result<SettingsPayload, String> {
+        self.get("/admin/v1/settings").await
+    }
+
+    pub async fn put_settings(&self, p: &SettingsPayload) -> Result<SettingsPayload, String> {
+        self.send(
+            self.http
+                .put(format!("{}/admin/v1/settings", self.base))
+                .json(p),
+        )
+        .await?
+        .ok_or_else(|| "bo'sh javob".into())
+    }
+
+    // ── Telegram bot (token serverda shifrlab saqlanadi) ──
+    pub async fn bot_status(&self) -> Result<BotStatus, String> {
+        self.get("/admin/v1/bot").await
+    }
+
+    /// Token berilsa — tekshirib, saqlab, botni (qayta) ishga tushiradi; bo'sh bo'lsa —
+    /// saqlangan tokendan yoqadi.
+    pub async fn bot_start(&self, token: Option<&str>) -> Result<BotStatus, String> {
+        self.post(
+            "/admin/v1/bot/start",
+            &serde_json::json!({ "token": token.unwrap_or("") }),
+        )
+        .await?
+        .ok_or_else(|| "bo'sh javob".into())
+    }
+
+    pub async fn bot_stop(&self) -> Result<BotStatus, String> {
+        self.post("/admin/v1/bot/stop", &serde_json::json!({}))
+            .await?
+            .ok_or_else(|| "bo'sh javob".into())
+    }
+
+    /// Botni to'xtatadi va serverdagi saqlangan tokenni o'chiradi.
+    pub async fn bot_forget(&self) -> Result<BotStatus, String> {
+        self.send(
+            self.http
+                .delete(format!("{}/admin/v1/bot/token", self.base)),
+        )
+        .await?
+        .ok_or_else(|| "bo'sh javob".into())
     }
 }

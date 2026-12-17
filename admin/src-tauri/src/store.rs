@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
 use mjfg_license::api::{DeviceRecord, KeyRecord};
-use mjfg_license::plan::default_plans;
+use mjfg_license::plan::{default_plans, offline_plans};
 use mjfg_license::{now_secs, PlanTemplate};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -57,6 +57,10 @@ pub struct LocalKey {
     pub revoked: bool,
     pub revoke_reason: String,
     pub note: String,
+    /// Oflayn (`MJFG2`) kalit bog'langan qurilma ID si; onlayn kalitda bo'sh.
+    /// Bazada saqlanmaydi: kalit matnidan hisoblanadi (`device_id_of`).
+    #[serde(default)]
+    pub device_id: String,
     /// Serverga yuborilganmi.
     pub synced: bool,
     /// Bekor qilish/tiklash serverga hali yetkazilmagan.
@@ -67,6 +71,9 @@ pub struct LocalKey {
 pub struct Store {
     conn: Mutex<Connection>,
 }
+
+/// Oflayn tariflar bir marta qo'shilganini bildiruvchi belgi.
+const OFFLINE_SEED: &str = "seed:offline_plans_v1";
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS customers (
@@ -109,9 +116,10 @@ CREATE TABLE IF NOT EXISTS settings (
 
 fn row_key(r: &Row<'_>) -> DbResult<LocalKey> {
     let devices: String = r.get("devices")?;
+    let key: String = r.get("key")?;
     Ok(LocalKey {
         key_id: r.get("key_id")?,
-        key: r.get("key")?,
+        key: key.clone(),
         customer_id: r.get("customer_id")?,
         customer_name: r
             .get::<_, Option<String>>("customer_name")?
@@ -126,6 +134,7 @@ fn row_key(r: &Row<'_>) -> DbResult<LocalKey> {
         revoked: r.get::<_, i64>("revoked")? != 0,
         revoke_reason: r.get("revoke_reason")?,
         note: r.get("note")?,
+        device_id: mjfg_license::devkey::device_id_of(&key).unwrap_or_default(),
         synced: r.get::<_, i64>("synced")? != 0,
         dirty: r.get::<_, i64>("dirty")? != 0,
         devices: serde_json::from_str(&devices).unwrap_or_default(),
@@ -154,8 +163,25 @@ impl Store {
             for p in default_plans() {
                 s.save_plan(&p)?;
             }
+            s.set_setting(OFFLINE_SEED, "1")?;
         }
+        s.seed_offline_plans()?;
         Ok(s)
+    }
+
+    /// Eski bazaga oflayn tariflarni **bir marta** qo'shadi (belgi bilan): admin
+    /// ularni keyin o'chirsa, qayta paydo bo'lmaydi.
+    fn seed_offline_plans(&self) -> DbResult<()> {
+        if self.get_setting(OFFLINE_SEED)?.is_some() {
+            return Ok(());
+        }
+        let have = self.list_plans()?;
+        for p in offline_plans() {
+            if !have.iter().any(|x| x.id == p.id || x.code == p.code) {
+                self.save_plan(&p)?;
+            }
+        }
+        self.set_setting(OFFLINE_SEED, "1")
     }
 
     fn conn(&self) -> MutexGuard<'_, Connection> {
@@ -369,6 +395,7 @@ impl Store {
                     issuer: r.issuer.clone(),
                     revoked: r.revoked,
                     revoke_reason: r.revoke_reason.clone().unwrap_or_default(),
+                    device_id: mjfg_license::devkey::device_id_of(&r.key).unwrap_or_default(),
                     note: if r.note.is_empty() {
                         r.created_via.clone()
                     } else {
@@ -431,6 +458,7 @@ mod tests {
             revoked: false,
             revoke_reason: String::new(),
             note: String::new(),
+            device_id: String::new(),
             synced: false,
             dirty: false,
             devices: vec![],
@@ -482,7 +510,7 @@ mod tests {
     #[test]
     fn default_plans_seeded() {
         let s = Store::open_in_memory().unwrap();
-        assert_eq!(s.list_plans().unwrap().len(), 4);
+        assert_eq!(s.list_plans().unwrap().len(), 8);
     }
 
     #[test]
@@ -509,6 +537,7 @@ mod tests {
             revoke_reason: None,
             note: String::new(),
             created_via: "x".into(),
+            device_id: String::new(),
             devices: vec![DeviceRecord {
                 device_hash: "d".into(),
                 device_name: "PC".into(),
@@ -558,6 +587,7 @@ mod tests {
             revoke_reason: None,
             note: String::new(),
             created_via: "bot".into(),
+            device_id: String::new(),
             devices: vec![],
         };
         s.apply_remote(&r).unwrap();
@@ -575,5 +605,59 @@ mod tests {
         let p = dir.path().join("backup.sqlite");
         s.backup_to(&p).unwrap();
         assert!(p.exists());
+    }
+
+    #[test]
+    fn offline_plans_are_added_once_to_an_old_panel_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("p.sqlite");
+        {
+            // eski baza: faqat 4 ta onlayn tarif, belgi yo'q
+            let s = Store::open(&path).unwrap();
+            for id in [11u16, 12, 13, 14] {
+                s.delete_plan(id).unwrap();
+            }
+            s.conn()
+                .execute(
+                    "DELETE FROM settings WHERE key = 'seed:offline_plans_v1'",
+                    [],
+                )
+                .unwrap();
+            assert_eq!(s.list_plans().unwrap().len(), 4);
+        }
+        let s = Store::open(&path).unwrap();
+        let ids: Vec<u16> = s.list_plans().unwrap().iter().map(|p| p.id).collect();
+        assert_eq!(ids, vec![1, 2, 3, 4, 11, 12, 13, 14]);
+        // admin birini o'chirsa, qayta paydo bo'lmaydi
+        s.delete_plan(11).unwrap();
+        drop(s);
+        let s = Store::open(&path).unwrap();
+        assert!(!s.list_plans().unwrap().iter().any(|p| p.id == 11));
+    }
+
+    #[test]
+    fn device_id_is_derived_from_an_offline_key() {
+        use mjfg_license::{DeviceId, DevicePayload, Issuer, KeyPair};
+        let s = Store::open_in_memory().unwrap();
+        let dev = DeviceId::from_hash("1db1b91c22aa0f3d5e6f708192a3b4c5").unwrap();
+        let signed = DevicePayload::new(
+            Issuer::Admin,
+            1,
+            13,
+            now_secs(),
+            0,
+            mjfg_license::plan::offline_plans()[2].limits,
+            dev,
+        )
+        .sign(&KeyPair::generate())
+        .unwrap();
+        let mut k = key("cccccccccccccccc", None);
+        k.key = signed.0;
+        s.insert_key(&k).unwrap();
+        s.insert_key(&key("dddddddddddddddd", None)).unwrap();
+        let all = s.list_keys(None).unwrap();
+        let dev_ids: Vec<&str> = all.iter().map(|k| k.device_id.as_str()).collect();
+        assert!(dev_ids.contains(&dev.to_string().as_str()), "{dev_ids:?}");
+        assert!(dev_ids.contains(&""), "{dev_ids:?}");
     }
 }

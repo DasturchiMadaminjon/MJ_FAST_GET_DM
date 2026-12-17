@@ -3,15 +3,15 @@
 
 use std::sync::Arc;
 
-use mjfg_license::api::{codes, ImportKey, ImportKeysResponse, KeyRecord, Stats};
+use mjfg_license::api::{codes, ImportKey, ImportKeysResponse, KeyRecord, OrderView, Stats};
 use mjfg_license::{
-    now_secs, Issuer, KeyPair, Lease, LicenseError, LicenseKey, LicensePayload, PlanTemplate,
-    SignedLease, TrustStore,
+    now_secs, Binding, DeviceId, DeviceKey, DevicePayload, Issuer, KeyPair, Lease, LicenseError,
+    LicenseKey, LicensePayload, PlanTemplate, SignedLease, TrustStore,
 };
 use thiserror::Error;
 use tracing::info;
 
-use crate::db::Db;
+use crate::db::{Db, Order};
 
 /// Xizmat xatolari (har biri API kodiga mos).
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -69,6 +69,14 @@ impl From<LicenseError> for ServiceError {
 
 pub type SvcResult<T> = Result<T, ServiceError>;
 
+/// Buyurtma qarorining natijasi.
+#[derive(Debug)]
+pub struct OrderDecision {
+    pub order: Order,
+    /// Tasdiqlanganda chiqarilgan kalit.
+    pub key: Option<KeyRecord>,
+}
+
 /// Litsenziya xizmati.
 pub struct LicenseService {
     pub db: Arc<Db>,
@@ -109,6 +117,13 @@ impl LicenseService {
             trust,
             lease_secs: lease_days * 86_400,
         })
+    }
+
+    /// Maxfiy ma'lumotni bazada shifrlash uchun parol: server shaxsiy kalitidan va
+    /// maqsad nomidan hosil bo'ladi (`vault` Argon2id + ChaCha20-Poly1305).
+    /// Baza nusxasi yolg'iz o'zi (kalit fayli yo'q) ochilmaydi.
+    pub fn secret_password(&self, purpose: &str) -> String {
+        format!("MJFG-SECRET-v1|{purpose}|{}", self.server_key.seed_b64())
     }
 
     /// Server ochiq kaliti (mijozga joylanadi).
@@ -179,6 +194,7 @@ impl LicenseService {
             note: clip(note, 200),
             created_via: via.into(),
             devices: vec![],
+            device_id: mjfg_license::devkey::device_id_of(key).unwrap_or_default(),
         }
     }
 
@@ -280,6 +296,12 @@ impl LicenseService {
             .db
             .plan_by_code(plan_code)?
             .ok_or_else(|| ServiceError::BadRequest(format!("tarif topilmadi: {plan_code}")))?;
+        if plan.binding == Binding::Device {
+            return Err(ServiceError::BadRequest(format!(
+                "{} oflayn tarif: kalit chiqarish uchun mijozning qurilma ID si kerak",
+                plan.code
+            )));
+        }
         let now = now_secs();
         let payload = LicensePayload::new(
             Issuer::Server,
@@ -300,13 +322,71 @@ impl LicenseService {
         Ok(rec)
     }
 
+    /// Oflayn (qurilmaga bog'langan, `MJFG2`) kalit chiqaradi: faqat `device` tarifi uchun,
+    /// qurilma ID nazorat belgisi bilan tekshiriladi (bot va admin API).
+    pub fn issue_device(
+        &self,
+        user_id: u64,
+        plan_code: &str,
+        device_id: &str,
+        note: &str,
+        via: &str,
+    ) -> SvcResult<KeyRecord> {
+        let plan: PlanTemplate = self
+            .db
+            .plan_by_code(plan_code)?
+            .ok_or_else(|| ServiceError::BadRequest(format!("tarif topilmadi: {plan_code}")))?;
+        if plan.binding != Binding::Device {
+            return Err(ServiceError::BadRequest(format!(
+                "{plan_code} onlayn tarif: oflayn kalit faqat oflayn tariflar uchun"
+            )));
+        }
+        let device = DeviceId::parse(device_id)
+            .map_err(|e| ServiceError::BadRequest(format!("qurilma ID: {e}")))?;
+        let now = now_secs();
+        let payload = DevicePayload::new(
+            Issuer::Server,
+            user_id,
+            plan.id,
+            now,
+            plan.expires_at(now, None),
+            plan.limits,
+            device,
+        );
+        let key = payload.sign(&self.server_key)?;
+        let rec = self.record_from_payload(
+            &key.0,
+            &LicensePayload::from(&payload),
+            note,
+            &plan.name,
+            via,
+        );
+        self.db.insert_key(&rec)?;
+        self.db.audit(
+            via,
+            "device_key_issued",
+            &format!(
+                "{} user={} plan={} device={}",
+                rec.key_id, user_id, plan.code, device
+            ),
+        );
+        Ok(rec)
+    }
+
     /// Oflayn admin paneldan kelgan kalitlarni import qiladi (imzo tekshiriladi).
     pub fn import(&self, keys: &[ImportKey]) -> SvcResult<ImportKeysResponse> {
         let mut resp = ImportKeysResponse::default();
         for k in keys.iter().take(10_000) {
-            match LicenseKey::verify(&k.key, &self.trust) {
-                Ok(p) => {
-                    let canonical = LicenseKey::canonical(&k.key).unwrap_or_else(|_| k.key.clone());
+            let verified = if mjfg_license::devkey::is_device_key(&k.key) {
+                DeviceKey::verify(&k.key, &self.trust)
+                    .map(|p| LicensePayload::from(&p))
+                    .map(|p| (p, DeviceKey::canonical(&k.key)))
+            } else {
+                LicenseKey::verify(&k.key, &self.trust).map(|p| (p, LicenseKey::canonical(&k.key)))
+            };
+            match verified {
+                Ok((p, canonical)) => {
+                    let canonical = canonical.unwrap_or_else(|_| k.key.clone());
                     let rec = self.record_from_payload(
                         &canonical,
                         &p,
@@ -370,6 +450,107 @@ impl LicenseService {
 
     pub fn stats(&self) -> SvcResult<Stats> {
         Ok(self.db.stats()?)
+    }
+
+    /// Buyurtmani tasdiqlaydi yoki rad etadi (bot va admin panel uchun yagona qoida).
+    ///
+    /// Tasdiqlash uchun **chek** kelgan bo'lishi shart. Kalit chiqarilmasa, buyurtma
+    /// yana `pending` holatga qaytadi (tasdiqlangan-u, kalitsiz buyurtma qolmaydi).
+    pub fn decide_order(
+        &self,
+        order_id: i64,
+        approve: bool,
+        by: i64,
+        actor: &str,
+    ) -> SvcResult<OrderDecision> {
+        let order = self.db.get_order(order_id)?.ok_or(ServiceError::NotFound)?;
+        if order.status != "pending" {
+            return Err(ServiceError::BadRequest(format!(
+                "buyurtma #{order_id} allaqachon ko'rib chiqilgan"
+            )));
+        }
+        if approve && order.receipt_at.is_none() {
+            return Err(ServiceError::BadRequest(format!(
+                "buyurtma #{order_id}: chek hali yuborilmagan. Mijoz chek yuborgach tasdiqlang"
+            )));
+        }
+        let status = if approve { "approved" } else { "rejected" };
+        if !self.db.decide_order(order_id, status, by, None)? {
+            return Err(ServiceError::BadRequest(format!(
+                "buyurtma #{order_id} allaqachon ko'rib chiqilgan"
+            )));
+        }
+        let mut key = None;
+        if approve {
+            let note = format!("buyurtma #{order_id}");
+            let is_device_plan = self
+                .db
+                .plan_by_code(&order.plan_code)?
+                .is_some_and(|p| p.binding == Binding::Device);
+            let issued = if is_device_plan {
+                self.issue_device(
+                    order.tg_id as u64,
+                    &order.plan_code,
+                    order.device_id.as_deref().unwrap_or(""),
+                    &note,
+                    "bot",
+                )
+            } else {
+                self.issue(order.tg_id as u64, &order.plan_code, None, &note, "bot")
+            };
+            match issued {
+                Ok(k) => {
+                    self.db.set_order_key(order_id, &k.key_id)?;
+                    key = Some(k);
+                }
+                Err(e) => {
+                    let _ = self.db.reopen_order(order_id);
+                    return Err(e);
+                }
+            }
+        }
+        self.db.audit(
+            actor,
+            if approve {
+                "order_approved"
+            } else {
+                "order_rejected"
+            },
+            &format!("#{order_id} tg={}", order.tg_id),
+        );
+        let order = self.db.get_order(order_id)?.unwrap_or(order);
+        Ok(OrderDecision { order, key })
+    }
+
+    /// Admin panel uchun buyurtmalar ro'yxati (yangisi birinchi).
+    pub fn order_views(&self, limit: u32) -> SvcResult<Vec<OrderView>> {
+        let mut out = Vec::new();
+        for o in self.db.list_orders(limit)? {
+            let user = self.db.get_user(o.tg_id)?;
+            let plan = self.db.plan_by_code(&o.plan_code)?;
+            out.push(OrderView {
+                id: o.id,
+                tg_id: o.tg_id,
+                customer: user
+                    .as_ref()
+                    .map(|u| u.first_name.clone())
+                    .unwrap_or_default(),
+                username: user.and_then(|u| u.username),
+                plan_name: plan
+                    .as_ref()
+                    .map(|p| p.name.clone())
+                    .unwrap_or_else(|| o.plan_code.clone()),
+                price: plan.map(|p| p.price).unwrap_or_default(),
+                plan_code: o.plan_code,
+                status: o.status,
+                created_at: o.created_at,
+                receipt_at: o.receipt_at,
+                decided_at: o.decided_at,
+                key_id: o.key_id,
+                device_id: o.device_id.unwrap_or_default(),
+            });
+        }
+        Ok(out)
     }
 
     pub fn plans(&self) -> SvcResult<Vec<PlanTemplate>> {
@@ -567,6 +748,174 @@ pub(crate) mod tests {
         assert_eq!(f.svc.keys(Some(42)).unwrap()[0].note, "Ali");
     }
 
+    // ───────── oflayn (qurilmaga bog'langan) kalitlar ─────────
+    const HASH: &str = "1db1b91c22aa0f3d5e6f708192a3b4c5";
+
+    fn dev_id() -> String {
+        mjfg_license::DeviceId::from_hash(HASH).unwrap().to_string()
+    }
+
+    #[test]
+    fn issue_device_makes_an_offline_key_bound_to_that_device() {
+        let f = fixture();
+        let k = f
+            .svc
+            .issue_device(7, "off_year", &dev_id(), "test", "bot")
+            .unwrap();
+        assert!(k.key.starts_with("MJFG2-"), "{}", k.key);
+        assert_eq!(k.device_id, dev_id());
+        assert_eq!(k.limits.max_devices, 1);
+        assert_eq!(k.issuer, "server");
+        // mijoz tomonidagi tekshiruv: faqat shu qurilmada ishlaydi
+        let trust = TrustStore::from_config(&f.svc.trust_config()).unwrap();
+        assert!(
+            mjfg_license::DeviceKey::verify_for_device(&k.key, &trust, HASH, now_secs()).is_ok()
+        );
+        assert!(mjfg_license::DeviceKey::verify_for_device(
+            &k.key,
+            &trust,
+            "ffffffffffffffffffffffffffffffff",
+            now_secs()
+        )
+        .is_err());
+        // ro'yxatda va bazada saqlangan, qurilma ID ro'yxatda ko'rinadi
+        assert_eq!(f.svc.key(&k.key_id).unwrap().device_id, dev_id());
+    }
+
+    #[test]
+    fn issue_device_respects_plan_duration() {
+        let f = fixture();
+        let now = now_secs();
+        let q = f
+            .svc
+            .issue_device(7, "off_3month", &dev_id(), "", "bot")
+            .unwrap();
+        assert!(q.expires_at >= now + 90 * 86_400 - 5 && q.expires_at <= now + 90 * 86_400 + 5);
+        let life = f
+            .svc
+            .issue_device(7, "off_lifetime", &dev_id(), "", "bot")
+            .unwrap();
+        assert_eq!(life.expires_at, 0);
+    }
+
+    #[test]
+    fn issue_device_rejects_bad_id_and_online_plans() {
+        let f = fixture();
+        let mut bad = dev_id();
+        bad.replace_range(3..4, if &bad[3..4] == "0" { "1" } else { "0" });
+        assert!(f.svc.issue_device(7, "off_year", &bad, "", "bot").is_err());
+        assert!(f.svc.issue_device(7, "off_year", "", "", "bot").is_err());
+        // onlayn tarif oflayn kalit chiqarmaydi
+        assert!(f
+            .svc
+            .issue_device(7, "pro_year", &dev_id(), "", "bot")
+            .is_err());
+        assert_eq!(f.svc.keys(None).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn online_issue_refuses_device_plans() {
+        let f = fixture();
+        let e = f.svc.issue(7, "off_year", None, "", "bot").unwrap_err();
+        assert!(e.to_string().contains("qurilma ID"), "{e}");
+        assert_eq!(f.svc.keys(None).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn offline_keys_from_the_panel_are_imported_and_shown_with_device() {
+        let f = fixture();
+        let now = now_secs();
+        let dev = mjfg_license::DeviceId::from_hash(HASH).unwrap();
+        let key = mjfg_license::DevicePayload::new(
+            Issuer::Admin,
+            42,
+            13,
+            now,
+            now + 86_400,
+            default_plans()[2].limits,
+            dev,
+        )
+        .sign(&f.admin)
+        .unwrap();
+        let r = f
+            .svc
+            .import(&[ImportKey {
+                key: key.0.clone(),
+                note: "n".into(),
+                plan_name: "Oflayn — 1 yil".into(),
+            }])
+            .unwrap();
+        assert_eq!(
+            (r.imported, r.skipped, r.errors.len()),
+            (1, 0, 0),
+            "{:?}",
+            r.errors
+        );
+        let all = f.svc.keys(None).unwrap();
+        assert_eq!(all[0].device_id, dev.to_string());
+        assert_eq!(all[0].issuer, "admin");
+        // ikkinchi marta — o'tkazib yuboriladi
+        let r2 = f
+            .svc
+            .import(&[ImportKey {
+                key: key.0,
+                note: String::new(),
+                plan_name: String::new(),
+            }])
+            .unwrap();
+        assert_eq!((r2.imported, r2.skipped), (0, 1));
+    }
+
+    #[test]
+    fn offline_key_is_not_accepted_by_online_activation() {
+        let f = fixture();
+        let k = f
+            .svc
+            .issue_device(7, "off_year", &dev_id(), "", "bot")
+            .unwrap();
+        assert_eq!(
+            f.svc.activate(&k.key, HASH, "PC", "1", "ip"),
+            Err(ServiceError::BadKey)
+        );
+    }
+
+    #[test]
+    fn approving_an_offline_order_issues_a_key_for_the_ordered_device() {
+        let f = fixture();
+        let id = f
+            .svc
+            .db
+            .create_order_for(5, "off_year", Some(&dev_id()))
+            .unwrap();
+        f.svc.db.set_order_receipt(id, now_secs()).unwrap();
+        let d = f.svc.decide_order(id, true, 1, "t").unwrap();
+        let k = d.key.unwrap();
+        assert!(k.key.starts_with("MJFG2-"));
+        assert_eq!(k.device_id, dev_id());
+        assert_eq!(d.order.device_id.as_deref(), Some(dev_id().as_str()));
+    }
+
+    #[test]
+    fn approving_an_offline_order_without_device_reopens_it() {
+        let f = fixture();
+        let id = f.svc.db.create_order_for(5, "off_year", None).unwrap();
+        f.svc.db.set_order_receipt(id, now_secs()).unwrap();
+        assert!(f.svc.decide_order(id, true, 1, "t").is_err());
+        assert_eq!(f.svc.db.get_order(id).unwrap().unwrap().status, "pending");
+        assert_eq!(f.svc.keys(None).unwrap().len(), 0);
+    }
+
+    #[test]
+    fn order_views_include_device_id() {
+        let f = fixture();
+        f.svc
+            .db
+            .create_order_for(5, "off_month", Some(&dev_id()))
+            .unwrap();
+        let v = f.svc.order_views(10).unwrap();
+        assert_eq!(v[0].device_id, dev_id());
+    }
+
     #[test]
     fn save_plans_validates() {
         let f = fixture();
@@ -577,5 +926,95 @@ pub(crate) mod tests {
         p2.price = "0".into();
         f.svc.save_plans(&[p2]).unwrap();
         assert_eq!(f.svc.plans().unwrap()[0].price, "0");
+    }
+
+    // ── buyurtmalar: chek majburiy ──
+
+    fn order_with(f: &Fixture, tg: i64, plan: &str, receipt: bool) -> i64 {
+        let id = f.svc.db.create_order(tg, plan).unwrap();
+        if receipt {
+            assert!(f.svc.db.set_order_receipt(id, now_secs()).unwrap());
+        }
+        id
+    }
+
+    #[test]
+    fn approve_without_receipt_is_refused_and_nothing_is_issued() {
+        let f = fixture();
+        let id = order_with(&f, 7, "pro_month", false);
+        let e = f.svc.decide_order(id, true, 1, "tg:1").unwrap_err();
+        assert!(e.to_string().contains("chek hali yuborilmagan"), "{e}");
+        assert_eq!(f.svc.db.get_order(id).unwrap().unwrap().status, "pending");
+        assert!(f.svc.keys(Some(7)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn approve_with_receipt_issues_exactly_one_key_and_links_it() {
+        let f = fixture();
+        let id = order_with(&f, 7, "pro_month", true);
+        let d = f.svc.decide_order(id, true, 1, "tg:1").unwrap();
+        let key = d.key.expect("kalit chiqarilishi kerak");
+        assert_eq!(d.order.status, "approved");
+        assert_eq!(d.order.key_id.as_deref(), Some(key.key_id.as_str()));
+        assert!(!d.order.notified);
+        // ikkinchi marta: xato, kalit takrorlanmaydi
+        assert!(f.svc.decide_order(id, true, 1, "tg:1").is_err());
+        assert_eq!(f.svc.keys(Some(7)).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn reject_works_without_receipt_and_issues_no_key() {
+        let f = fixture();
+        let id = order_with(&f, 7, "pro_month", false);
+        let d = f.svc.decide_order(id, false, 1, "tg:1").unwrap();
+        assert_eq!(d.order.status, "rejected");
+        assert!(d.key.is_none());
+        assert!(f.svc.keys(Some(7)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn failed_key_issue_reopens_the_order() {
+        let f = fixture();
+        let id = order_with(&f, 7, "no_such_plan", true);
+        assert!(f.svc.decide_order(id, true, 1, "tg:1").is_err());
+        let o = f.svc.db.get_order(id).unwrap().unwrap();
+        assert_eq!(
+            o.status, "pending",
+            "kalitsiz 'tasdiqlangan' buyurtma qolmasin"
+        );
+        assert!(o.key_id.is_none());
+    }
+
+    #[test]
+    fn unknown_order_is_not_found() {
+        let f = fixture();
+        assert_eq!(
+            f.svc.decide_order(999, true, 1, "x").unwrap_err(),
+            ServiceError::NotFound
+        );
+    }
+
+    #[test]
+    fn order_views_include_customer_plan_and_receipt_state() {
+        let f = fixture();
+        f.svc
+            .db
+            .upsert_user(&crate::db::BotUser {
+                tg_id: 7,
+                username: Some("ali".into()),
+                first_name: "Ali".into(),
+            })
+            .unwrap();
+        let a = order_with(&f, 7, "pro_month", true);
+        let _b = order_with(&f, 8, "pro_year", false);
+        let v = f.svc.order_views(10).unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[1].id, a);
+        assert_eq!(v[1].customer, "Ali");
+        assert_eq!(v[1].username.as_deref(), Some("ali"));
+        assert!(v[1].receipt_at.is_some());
+        assert_eq!(v[1].plan_code, "pro_month");
+        assert!(!v[1].price.is_empty());
+        assert!(v[0].receipt_at.is_none());
     }
 }

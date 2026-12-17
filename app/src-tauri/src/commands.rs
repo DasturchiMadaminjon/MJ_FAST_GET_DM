@@ -202,9 +202,17 @@ pub async fn license_deactivate(
     Ok(st)
 }
 
+/// Botni ochadi. Bot nomi ma'lum bo'lsa, Qurilma ID havolaga qo'shiladi (`?start=d_…`):
+/// oflayn kalit uchun mijoz ID ni qo'lda yozmaydi.
 #[tauri::command]
-pub fn open_bot(app: AppHandle) -> CmdResult<()> {
+pub fn open_bot(app: AppHandle, state: State<'_, AppState>) -> CmdResult<()> {
+    let st = state.license.status();
+    let url = if st.bot_start_url.is_empty() {
+        crate::license::BOT_URL.to_string()
+    } else {
+        st.bot_start_url
+    };
     app.opener()
-        .open_url(crate::license::BOT_URL, None::<&str>)
+        .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
 }

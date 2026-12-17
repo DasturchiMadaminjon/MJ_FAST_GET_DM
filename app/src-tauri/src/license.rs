@@ -18,7 +18,10 @@ use mjfg_license::api::{
     ActivateRequest, ApiError, DeactivateRequest, LeaseResponse, ValidateRequest,
 };
 use mjfg_license::plan::FREE_LIMITS;
-use mjfg_license::{now_secs, LicenseKey, Limits, SignedLease, TrustStore};
+use mjfg_license::{
+    now_secs, DeviceId, DeviceKey, DevicePayload, LicenseError, LicenseKey, Limits, SignedLease,
+    TrustStore,
+};
 use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
@@ -66,6 +69,8 @@ pub enum LicenseState {
     Expired,
     /// Kalit bekor qilingan.
     Revoked,
+    /// Kalit yaroqsiz: imzo mos emas, boshqa kompyuter uchun yoki soat orqaga surilgan.
+    Invalid,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -83,6 +88,118 @@ pub struct LicenseStatus {
     pub message: String,
     pub trust_configured: bool,
     pub last_check: u64,
+    /// Oflayn (`MJFG2`) kalit faol: serverga ulanish talab qilinmaydi.
+    pub offline: bool,
+    /// To'liq Qurilma ID (`MJ-XXXX-XXXX-XXXX-XXXX-CC`): oflayn kalit olish uchun adminga/botga yuboriladi.
+    pub device_code: String,
+    /// Botni Qurilma ID bilan ochadigan havola; bot nomi noma'lum bo'lsa bo'sh.
+    pub bot_start_url: String,
+}
+
+/// Qurilma xeshidan odam o'qiydigan to'liq ID.
+pub fn device_code(hash: &str) -> String {
+    DeviceId::from_hash(hash)
+        .map(|d| d.to_string())
+        .unwrap_or_default()
+}
+
+/// `https://t.me/<bot>?start=d_<ID>`: bot ID ni o'zi oladi, mijoz yozmaydi.
+/// Bot nomi noma'lum (`https://t.me/`) bo'lsa `None`.
+pub fn bot_start_url(bot_url: &str, device_code: &str) -> Option<String> {
+    let bot = bot_url.trim().trim_end_matches('/');
+    let name = bot.strip_prefix("https://t.me/")?;
+    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return None;
+    }
+    let id = DeviceId::parse(device_code).ok()?;
+    // `?start=` faqat harf-raqam qabul qiladi: prefiks va chiziqlarsiz
+    let payload = id.to_string().replace('-', "");
+    Some(format!("{bot}?start=d_{}", &payload[2..]))
+}
+
+/// Oflayn kalitni qabul qilish: imzo, qurilma, muddat. Muvaffaqiyatda kanonik matn va mazmun.
+pub fn accept_device_key(
+    trust: &TrustStore,
+    device_hash: &str,
+    key: &str,
+    now: u64,
+) -> Result<(String, DevicePayload), String> {
+    let canonical = DeviceKey::canonical(key)
+        .map_err(|_| "kalit formati noto'g'ri (MJFG2-… bo'lishi kerak)".to_string())?;
+    match DeviceKey::verify_for_device(&canonical, trust, device_hash, now) {
+        Ok(p) => Ok((canonical, p)),
+        Err(e) => Err(device_key_error(&e, device_hash)),
+    }
+}
+
+fn device_key_error(e: &LicenseError, device_hash: &str) -> String {
+    match e {
+        LicenseError::WrongDevice => format!(
+            "bu kalit boshqa kompyuter uchun berilgan. Sizning Qurilma ID: {}",
+            device_code(device_hash)
+        ),
+        LicenseError::Expired => "kalit muddati tugagan".into(),
+        LicenseError::NoTrustedKeys => {
+            "obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan".into()
+        }
+        LicenseError::BadSignature => "kalit haqiqiy emas (imzo mos kelmadi)".into(),
+        other => other.to_string(),
+    }
+}
+
+/// Oflayn kalit holati: serverga ulanish **kerak emas**.
+fn evaluate_device(
+    s: &Stored,
+    key: &str,
+    trust: &TrustStore,
+    device: &str,
+    now: u64,
+) -> (LicenseState, Limits, String, Option<DevicePayload>) {
+    let invalid = |m: String, p: Option<DevicePayload>| (LicenseState::Invalid, FREE_LIMITS, m, p);
+    let p = match DeviceKey::verify(key, trust) {
+        Ok(p) => p,
+        Err(e) => return invalid(device_key_error(&e, device), None),
+    };
+    if !p.device.matches_hash(device) {
+        let m = device_key_error(&LicenseError::WrongDevice, device);
+        return invalid(m, Some(p));
+    }
+    if p.is_expired(now) {
+        return (
+            LicenseState::Expired,
+            FREE_LIMITS,
+            "Obuna muddati tugagan. Yangilang.".into(),
+            Some(p),
+        );
+    }
+    // Soat orqaga surilishi faqat muddatli kalitni cho'zishi mumkin; umrbodga ta'sir qilmaydi.
+    if !p.is_lifetime() && s.last_seen > now + CLOCK_SKEW {
+        return invalid(
+            "Tizim soati orqaga surilgan — soatni to'g'rilang".into(),
+            Some(p),
+        );
+    }
+    let limits = p.limits;
+    (
+        LicenseState::Active,
+        limits,
+        format!("{} faol", offline_plan_name(&p)),
+        Some(p),
+    )
+}
+
+fn offline_plan_name(p: &DevicePayload) -> &'static str {
+    if p.is_lifetime() {
+        "Oflayn umrbod"
+    } else {
+        "Oflayn obuna"
+    }
+}
+
+fn is_device_key_stored(s: &Stored) -> bool {
+    s.key
+        .as_deref()
+        .is_some_and(mjfg_license::devkey::is_device_key)
 }
 
 /// Holatni hisoblaydi (sof funksiya — testlanadi).
@@ -102,6 +219,14 @@ pub fn evaluate(
             "Kalit bekor qilingan. Admin bilan bog'laning.".into(),
             None,
         );
+    }
+    if let Some(key) = s
+        .key
+        .as_deref()
+        .filter(|k| mjfg_license::devkey::is_device_key(k))
+    {
+        let (st, lim, msg, _) = evaluate_device(s, key, trust, device, now);
+        return (st, lim, msg, None);
     }
     let Some(lease) = s.lease.as_ref().and_then(|l| l.verify(trust, device).ok()) else {
         return (
@@ -170,6 +295,11 @@ fn load_trust() -> TrustStore {
 
 impl LicenseManager {
     pub fn new(data_dir: &std::path::Path) -> Self {
+        Self::with_trust(data_dir, load_trust())
+    }
+
+    /// Ishonchli kalitlar tashqaridan beriladi (testlar uchun ham qulay).
+    pub fn with_trust(data_dir: &std::path::Path, trust: TrustStore) -> Self {
         let path = data_dir.join("license.json");
         let stored = std::fs::read(&path)
             .ok()
@@ -183,7 +313,7 @@ impl LicenseManager {
             .to_string();
         Self {
             path,
-            trust: load_trust(),
+            trust,
             server,
             device_hash: mjfg_license::device::device_hash(),
             device_name: mjfg_license::device::device_name(),
@@ -227,15 +357,30 @@ impl LicenseManager {
         } else if let (Some(err), LicenseState::NeedsOnline) = (&s.last_error, state) {
             message = format!("{message}. Oxirgi xato: {err}");
         }
+        // Oflayn kalitda mazmun kalitning o'zidan olinadi (lease yo'q)
+        let offline = is_device_key_stored(&s);
+        let dev_payload = s
+            .key
+            .as_deref()
+            .filter(|_| offline)
+            .and_then(|k| DeviceKey::verify(k, &self.trust).ok());
+        let plan_name = match (&lease, &dev_payload) {
+            (Some(l), _) => l.plan_name.clone(),
+            (None, Some(p)) => offline_plan_name(p).into(),
+            _ => "Bepul".into(),
+        };
+        let license_expires = match (&lease, &dev_payload) {
+            (Some(l), _) => l.license_expires,
+            (None, Some(p)) => p.expires_at,
+            _ => 0,
+        };
+        let code = device_code(&self.device_hash);
         LicenseStatus {
             state,
             limits,
-            plan_name: lease
-                .as_ref()
-                .map(|l| l.plan_name.clone())
-                .unwrap_or_else(|| "Bepul".into()),
+            plan_name,
             key_id: s.key_id.clone(),
-            license_expires: lease.as_ref().map(|l| l.license_expires).unwrap_or(0),
+            license_expires,
             lease_expires: lease.as_ref().map(|l| l.lease_expires).unwrap_or(0),
             device_id: self.device_hash[..12].to_string(),
             device_name: self.device_name.clone(),
@@ -244,6 +389,9 @@ impl LicenseManager {
             message,
             trust_configured: self.trust.is_configured(),
             last_check: s.last_check,
+            offline,
+            bot_start_url: bot_start_url(BOT_URL, &code).unwrap_or_default(),
+            device_code: code,
         }
     }
 
@@ -314,8 +462,12 @@ impl LicenseManager {
         if !self.trust.is_configured() {
             return Err("obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan".into());
         }
-        let canonical = LicenseKey::canonical(key)
-            .map_err(|_| "kalit formati noto'g'ri (MJFG1-… bo'lishi kerak)".to_string())?;
+        if mjfg_license::devkey::is_device_key(key) {
+            return self.activate_offline(key);
+        }
+        let canonical = LicenseKey::canonical(key).map_err(|_| {
+            "kalit formati noto'g'ri (MJFG1-… yoki MJFG2-… bo'lishi kerak)".to_string()
+        })?;
         let (payload, _, _) =
             LicenseKey::decode_unverified(&canonical).map_err(|e| e.to_string())?;
         let req = ActivateRequest {
@@ -335,6 +487,27 @@ impl LicenseManager {
         }
     }
 
+    /// Oflayn (`MJFG2`) kalitni faollashtiradi: **serverga ulanmaydi**. Imzo, qurilma va
+    /// muddat shu yerning o'zida tekshiriladi.
+    pub fn activate_offline(&self, key: &str) -> Result<LicenseStatus, String> {
+        if !self.trust.is_configured() {
+            return Err("obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan".into());
+        }
+        let now = now_secs();
+        let (canonical, p) = accept_device_key(&self.trust, &self.device_hash, key, now)?;
+        self.update(|s| {
+            s.key = Some(canonical);
+            s.key_id = Some(p.key_id.clone());
+            s.lease = None;
+            s.revoked = false;
+            s.last_error = None;
+            s.last_check = now;
+            s.last_seen = s.last_seen.max(now);
+        });
+        info!("oflayn obuna faollashtirildi");
+        Ok(self.status())
+    }
+
     /// Heartbeat: lease'ni yangilaydi. Tarmoq xatosida joriy lease saqlanadi.
     pub async fn refresh(&self) -> LicenseStatus {
         let (key, key_id) = {
@@ -344,6 +517,10 @@ impl LicenseManager {
         let (Some(key), Some(key_id)) = (key, key_id) else {
             return self.status();
         };
+        // Oflayn kalit serverga bog'lanmaydi: tekshirish mahalliy (status ichida)
+        if mjfg_license::devkey::is_device_key(&key) {
+            return self.status();
+        }
         let req = ValidateRequest {
             key_id: key_id.clone(),
             device_hash: self.device_hash.clone(),
@@ -387,8 +564,13 @@ impl LicenseManager {
 
     /// Qurilmani bo'shatadi va kalitni o'chiradi.
     pub async fn deactivate(&self) -> LicenseStatus {
-        let key_id = self.stored.lock().ok().and_then(|g| g.key_id.clone());
-        if let Some(key_id) = key_id {
+        let (key_id, offline) = self
+            .stored
+            .lock()
+            .map(|g| (g.key_id.clone(), is_device_key_stored(&g)))
+            .unwrap_or_default();
+        // Oflayn kalitda serverda band qurilma yo'q: faqat mahalliy kalit o'chiriladi
+        if let (Some(key_id), false) = (key_id, offline) {
             let _ = self
                 .post(
                     "/api/v1/deactivate",
@@ -510,5 +692,197 @@ mod tests {
             server_keys: vec![KeyPair::generate().public()],
         };
         assert_eq!(evaluate(&s, &other, DEV, now).0, LicenseState::NeedsOnline);
+    }
+
+    // ───────── oflayn (qurilmaga bog'langan) kalit ─────────
+    use mjfg_license::Issuer;
+
+    const HASH_ME: &str = "1db1b91c22aa0f3d5e6f708192a3b4c5";
+    const HASH_OTHER: &str = "ffffffffffffffff5e6f708192a3b4c5";
+
+    fn offline(now: u64, expires_at: u64, issuer: &KeyPair) -> (Stored, TrustStore, String) {
+        let trust = TrustStore {
+            issuer_keys: vec![issuer.public()],
+            server_keys: vec![KeyPair::generate().public()],
+        };
+        let key = DevicePayload::new(
+            Issuer::Admin,
+            9,
+            13,
+            now,
+            expires_at,
+            default_plans()[2].limits,
+            DeviceId::from_hash(HASH_ME).unwrap(),
+        )
+        .sign(issuer)
+        .unwrap()
+        .0;
+        (
+            Stored {
+                key: Some(key.clone()),
+                key_id: Some("k".into()),
+                last_seen: now,
+                ..Default::default()
+            },
+            trust,
+            key,
+        )
+    }
+
+    #[test]
+    fn offline_key_is_active_on_its_own_device_without_lease_or_server() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let (s, t, _) = offline(now, now + 30 * 86_400, &a);
+        assert!(s.lease.is_none());
+        let (st, lim, msg, lease) = evaluate(&s, &t, HASH_ME, now + 86_400);
+        assert_eq!(st, LicenseState::Active, "{msg}");
+        assert_eq!(lim.max_connections, 32);
+        assert!(lease.is_none());
+        // lease muddati yo'q: oylar o'tsa ham (muddat ichida) internet so'ralmaydi
+        assert_eq!(
+            evaluate(&s, &t, HASH_ME, now + 29 * 86_400).0,
+            LicenseState::Active
+        );
+    }
+
+    #[test]
+    fn offline_key_does_not_work_on_another_device() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let (s, t, _) = offline(now, 0, &a);
+        let (st, lim, msg, _) = evaluate(&s, &t, HASH_OTHER, now);
+        assert_eq!((st, lim), (LicenseState::Invalid, FREE_LIMITS));
+        assert!(msg.contains("boshqa kompyuter"), "{msg}");
+    }
+
+    #[test]
+    fn offline_key_expiry_is_reported_with_the_date() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let exp = now + 86_400;
+        let (s, t, _) = offline(now, exp, &a);
+        assert_eq!(evaluate(&s, &t, HASH_ME, exp - 1).0, LicenseState::Active);
+        let (st, lim, _, _) = evaluate(&s, &t, HASH_ME, exp + 1);
+        assert_eq!((st, lim), (LicenseState::Expired, FREE_LIMITS));
+    }
+
+    #[test]
+    fn untrusted_or_tampered_offline_key_is_invalid() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let (s, _, _) = offline(now, 0, &a);
+        let other = TrustStore {
+            issuer_keys: vec![KeyPair::generate().public()],
+            server_keys: vec![KeyPair::generate().public()],
+        };
+        assert_eq!(evaluate(&s, &other, HASH_ME, now).0, LicenseState::Invalid);
+        let (mut s2, t2, key) = offline(now, 0, &a);
+        let mut chars: Vec<char> = key.chars().collect();
+        chars[10] = if chars[10] == 'A' { 'B' } else { 'A' };
+        s2.key = Some(chars.into_iter().collect());
+        assert_eq!(evaluate(&s2, &t2, HASH_ME, now).0, LicenseState::Invalid);
+    }
+
+    #[test]
+    fn clock_rollback_blocks_timed_offline_keys_but_not_lifetime() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let (mut timed, t, _) = offline(now, now + 90 * 86_400, &a);
+        timed.last_seen = now + 5 * 86_400;
+        let (st, lim, msg, _) = evaluate(&timed, &t, HASH_ME, now + 86_400);
+        assert_eq!((st, lim), (LicenseState::Invalid, FREE_LIMITS));
+        assert!(msg.contains("soat"), "{msg}");
+        let (mut life, t2, _) = offline(now, 0, &a);
+        life.last_seen = now + 5 * 86_400;
+        assert_eq!(evaluate(&life, &t2, HASH_ME, now).0, LicenseState::Active);
+    }
+
+    #[test]
+    fn accepting_a_device_key_checks_signature_device_and_expiry() {
+        let now = 1_800_000_000;
+        let a = KeyPair::generate();
+        let (_, t, key) = offline(now, now + 100, &a);
+        let ok = accept_device_key(&t, HASH_ME, &key.to_lowercase().replace('-', " "), now);
+        let (canonical, p) = ok.unwrap();
+        assert_eq!(canonical, key);
+        assert_eq!(p.user_id, 9);
+        let wrong = accept_device_key(&t, HASH_OTHER, &key, now).unwrap_err();
+        assert!(
+            wrong.contains("boshqa kompyuter") && wrong.contains("MJ-"),
+            "{wrong}"
+        );
+        let old = accept_device_key(&t, HASH_ME, &key, now + 101).unwrap_err();
+        assert!(old.contains("muddati tugagan"), "{old}");
+        let forged = accept_device_key(&TrustStore::default(), HASH_ME, &key, now).unwrap_err();
+        assert!(forged.contains("sozlanmagan"), "{forged}");
+        assert!(accept_device_key(&t, HASH_ME, "MJFG2-AAAA", now).is_err());
+    }
+
+    #[test]
+    fn device_code_and_bot_link_are_built_from_the_device_hash() {
+        let code = device_code(HASH_ME);
+        assert!(code.starts_with("MJ-1DB1-B91C-22AA-0F3D-"), "{code}");
+        assert_eq!(
+            DeviceId::parse(&code).unwrap(),
+            DeviceId::from_hash(HASH_ME).unwrap()
+        );
+        let url = bot_start_url("https://t.me/MJ_FAS_GET_DM_bot", &code).unwrap();
+        assert!(
+            url.starts_with("https://t.me/MJ_FAS_GET_DM_bot?start=d_"),
+            "{url}"
+        );
+        let payload = url.split("start=d_").nth(1).unwrap();
+        assert!(payload.chars().all(|c| c.is_ascii_alphanumeric()), "{url}");
+        assert_eq!(
+            DeviceId::parse(payload).unwrap(),
+            DeviceId::from_hash(HASH_ME).unwrap()
+        );
+        // bot nomi aniqlanmagan bo'lsa havola yasalmaydi
+        assert_eq!(bot_start_url("https://t.me/", &code), None);
+        assert_eq!(bot_start_url("", &code), None);
+    }
+
+    #[test]
+    fn manager_reports_offline_status_without_network() {
+        let now = now_secs();
+        let a = KeyPair::generate();
+        let dev = mjfg_license::device::device_hash();
+        let trust = TrustStore {
+            issuer_keys: vec![a.public()],
+            server_keys: vec![KeyPair::generate().public()],
+        };
+        let key = DevicePayload::new(
+            Issuer::Admin,
+            9,
+            14,
+            now,
+            0,
+            default_plans()[2].limits,
+            DeviceId::from_hash(&dev).unwrap(),
+        )
+        .sign(&a)
+        .unwrap()
+        .0;
+        let dir = std::env::temp_dir().join(format!(
+            "mjfg-lic-{}",
+            mjfg_license::random_bytes::<4>()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = LicenseManager::with_trust(&dir, trust);
+        let st = m.activate_offline(&key).unwrap();
+        assert_eq!(st.state, LicenseState::Active, "{}", st.message);
+        assert!(st.offline);
+        assert_eq!(st.license_expires, 0);
+        assert_eq!(st.lease_expires, 0);
+        assert_eq!(st.device_code, device_code(&dev));
+        assert!(st.plan_name.starts_with("Oflayn"), "{}", st.plan_name);
+        // qayta ochilganda ham saqlangan (fayldan)
+        let m2 = LicenseManager::with_trust(&dir, m.trust.clone());
+        assert_eq!(m2.status().state, LicenseState::Active);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

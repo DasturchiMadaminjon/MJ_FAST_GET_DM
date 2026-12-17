@@ -236,6 +236,7 @@ const LIC_STATE = {
   needs_online: ["Internetga ulanish kerak", "OFLAYN", "warn"],
   expired: ["Muddati tugagan", "TUGAGAN", "warn"],
   revoked: ["Bekor qilingan", "BEKOR", "warn"],
+  invalid: ["Kalit yaroqsiz", "YAROQSIZ", "warn"],
 };
 function fmtDate(ts) {
   return ts ? new Date(ts * 1000).toLocaleDateString() : "umrbod";
@@ -249,14 +250,18 @@ function renderLicense(s) {
   b.className = `lic-badge ${cls}`;
   $("#lic-state").textContent = label;
   $("#lic-plan").textContent = s.plan_name;
-  $("#lic-exp").textContent = !s.key_id || (!s.lease_expires && s.state !== "active") ? "—" : fmtDate(s.license_expires);
+  $("#lic-exp").textContent = s.offline && s.key_id
+    ? fmtDate(s.license_expires)
+    : !s.key_id || (!s.lease_expires && s.state !== "active") ? "—" : fmtDate(s.license_expires);
   const l = s.limits;
   $("#lic-limits").textContent = `${l.max_connections} ulanish · ${l.max_concurrent} parallel · brauzer ${l.browser_integration ? "✓" : "✗"}`;
-  $("#lic-lease").textContent = s.lease_expires ? `${fmtDate(s.lease_expires)} gacha` : "—";
+  $("#lic-lease").textContent = s.offline ? "internet shart emas" : s.lease_expires ? `${fmtDate(s.lease_expires)} gacha` : "—";
   $("#lic-device").textContent = `${s.device_name} · ${s.device_id}`;
+  $("#lic-code").textContent = s.device_code || "—";
   $("#lic-msg").textContent = s.message;
   $("#lic-deactivate").classList.toggle("hidden", !s.key_id);
-  $("#lic-refresh").classList.toggle("hidden", !s.key_id);
+  $("#lic-deactivate").textContent = s.offline ? "Kalitni olib tashlash" : "Qurilmani bo'shatish";
+  $("#lic-refresh").classList.toggle("hidden", !s.key_id || s.offline);
   $("#set-limits-note").textContent = s.state === "active"
     ? ""
     : `Bepul rejim: ko'pi bilan ${l.max_connections} ulanish va ${l.max_concurrent} parallel yuklash. Ko'proq imkoniyat uchun 🔑 Obuna.`;
@@ -419,6 +424,22 @@ function bind() {
     renderLicense(await call("license_deactivate", {}, "Qurilma bo'shatildi"));
   });
   $("#lic-bot").onclick = () => call("open_bot");
+  $("#lic-copy").onclick = async () => {
+    const code = state.license && state.license.device_code;
+    if (!code) return toast("Qurilma ID aniqlanmadi", "err");
+    try {
+      await navigator.clipboard.writeText(code);
+    } catch {
+      // clipboard API bo'lmasa: vaqtinchalik maydon orqali nusxalash
+      const t = document.createElement("textarea");
+      t.value = code;
+      document.body.appendChild(t);
+      t.select();
+      document.execCommand("copy");
+      t.remove();
+    }
+    toast(`Qurilma ID nusxalandi: ${code}`);
+  };
 
   $("#d-open").onclick = () => state.selected && call("open_file", { id: state.selected });
   $("#d-folder").onclick = () => state.selected && call("open_folder", { id: state.selected });

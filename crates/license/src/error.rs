@@ -18,6 +18,8 @@ pub enum LicenseError {
     LeaseExpired,
     #[error("ruxsatnoma boshqa qurilmaga tegishli")]
     WrongDevice,
+    #[error("qurilma ID noto'g'ri (nazorat belgisi mos kelmadi yoki uzunligi xato)")]
+    BadDeviceId,
     #[error("kalit bekor qilingan")]
     Revoked,
     #[error("ochiq kalit noto'g'ri: {0}")]

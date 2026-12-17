@@ -42,13 +42,13 @@ pub enum Issuer {
 }
 
 impl Issuer {
-    fn to_u8(self) -> u8 {
+    pub(crate) fn to_u8(self) -> u8 {
         match self {
             Self::Admin => 1,
             Self::Server => 2,
         }
     }
-    fn from_u8(v: u8) -> Result<Self> {
+    pub(crate) fn from_u8(v: u8) -> Result<Self> {
         match v {
             1 => Ok(Self::Admin),
             2 => Ok(Self::Server),

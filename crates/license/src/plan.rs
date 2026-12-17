@@ -43,6 +43,17 @@ pub const FREE_LIMITS: Limits = Limits {
     browser_integration: false,
 };
 
+/// Kalit qanday bog'lanishi: serverda sanaladigan (onlayn) yoki qurilmaga mixlangan (oflayn).
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Binding {
+    /// `MJFG1` kalit: server faollashtiradi, qurilmalar sonini hisoblaydi (standart).
+    #[default]
+    Online,
+    /// `MJFG2` kalit: bitta qurilmaga bog'langan, serversiz tekshiriladi.
+    Device,
+}
+
 /// Tarif shabloni (admin panel va serverda boshqariladi).
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanTemplate {
@@ -59,6 +70,9 @@ pub struct PlanTemplate {
     pub limits: Limits,
     /// Sotuvda bormi (botda ko'rinadimi).
     pub active: bool,
+    /// Kalit turi. Eski ma'lumotlarda yo'q bo'lsa `online`.
+    #[serde(default)]
+    pub binding: Binding,
 }
 
 impl PlanTemplate {
@@ -101,6 +115,7 @@ pub fn default_plans() -> Vec<PlanTemplate> {
                 browser_integration: true,
             },
             active: true,
+            binding: Binding::Online,
         },
         PlanTemplate {
             id: 2,
@@ -110,6 +125,7 @@ pub fn default_plans() -> Vec<PlanTemplate> {
             price: "29 000 so'm".into(),
             limits: pro(1),
             active: true,
+            binding: Binding::Online,
         },
         PlanTemplate {
             id: 3,
@@ -119,6 +135,7 @@ pub fn default_plans() -> Vec<PlanTemplate> {
             price: "249 000 so'm".into(),
             limits: pro(2),
             active: true,
+            binding: Binding::Online,
         },
         PlanTemplate {
             id: 4,
@@ -128,7 +145,38 @@ pub fn default_plans() -> Vec<PlanTemplate> {
             price: "499 000 so'm".into(),
             limits: pro(3),
             active: true,
+            binding: Binding::Online,
         },
+    ]
+    .into_iter()
+    .chain(offline_plans())
+    .collect()
+}
+
+/// Oflayn (qurilmaga bog'langan) standart tariflar: 1 oy, 3 oy, 1 yil, umrbod.
+/// Narxlar boshlang'ich qiymat, admin panelda o'zgartiriladi.
+pub fn offline_plans() -> Vec<PlanTemplate> {
+    let limits = Limits {
+        max_devices: 1,
+        max_connections: 32,
+        max_concurrent: 16,
+        browser_integration: true,
+    };
+    let mk = |id, code: &str, name: &str, days, price: &str| PlanTemplate {
+        id,
+        code: code.into(),
+        name: name.into(),
+        days,
+        price: price.into(),
+        limits,
+        active: true,
+        binding: Binding::Device,
+    };
+    vec![
+        mk(11, "off_month", "Oflayn — 1 oy", 30, "29 000 so'm"),
+        mk(12, "off_3month", "Oflayn — 3 oy", 90, "69 000 so'm"),
+        mk(13, "off_year", "Oflayn — 1 yil", 365, "249 000 so'm"),
+        mk(14, "off_lifetime", "Oflayn — umrbod", 0, "499 000 so'm"),
     ]
 }
 
@@ -159,6 +207,40 @@ mod tests {
         ids.dedup();
         assert_eq!(ids.len(), p.len());
         assert!(p.iter().all(|x| PlanTemplate::valid_code(&x.code)));
+    }
+
+    #[test]
+    fn old_plan_json_without_binding_is_online() {
+        let old = r#"{"id":2,"code":"pro_month","name":"Pro","days":30,"price":"1",
+            "limits":{"max_devices":1,"max_connections":8,"max_concurrent":2,"browser_integration":true},
+            "active":true}"#;
+        let p: PlanTemplate = serde_json::from_str(old).unwrap();
+        assert_eq!(p.binding, Binding::Online);
+        let back: PlanTemplate = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+    }
+
+    #[test]
+    fn offline_plans_cover_month_quarter_year_lifetime() {
+        let p = offline_plans();
+        let days: Vec<u32> = p.iter().map(|x| x.days).collect();
+        assert_eq!(days, vec![30, 90, 365, 0]);
+        assert!(p.iter().all(|x| x.binding == Binding::Device));
+        assert!(p.iter().all(|x| x.limits.max_devices == 1));
+        assert!(p.iter().all(|x| PlanTemplate::valid_code(&x.code)));
+        // standart ro'yxatga qo'shilgan, ID va kodlar onlayn tariflar bilan to'qnashmaydi
+        let all = default_plans();
+        let mut ids: Vec<_> = all.iter().map(|x| x.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let mut codes: Vec<_> = all.iter().map(|x| x.code.clone()).collect();
+        codes.sort();
+        codes.dedup();
+        assert_eq!((ids.len(), codes.len()), (all.len(), all.len()));
+        assert_eq!(
+            all.iter().filter(|x| x.binding == Binding::Online).count(),
+            4
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::bot::{Keyboard, TelegramApi, Update};
+use crate::bot::{BotIdentity, Keyboard, TelegramApi, Update};
 
 pub struct HttpTelegram {
     client: reqwest::Client,
@@ -57,6 +57,20 @@ impl HttpTelegram {
 
 #[async_trait]
 impl TelegramApi for HttpTelegram {
+    async fn get_me(&self) -> Result<BotIdentity, String> {
+        #[derive(Deserialize)]
+        struct Me {
+            id: i64,
+            #[serde(default)]
+            username: String,
+        }
+        let me: Me = self.call("getMe", json!({})).await?;
+        Ok(BotIdentity {
+            id: me.id,
+            username: me.username,
+        })
+    }
+
     async fn get_updates(&self, offset: i64, timeout_secs: u64) -> Result<Vec<Update>, String> {
         self.call(
             "getUpdates",

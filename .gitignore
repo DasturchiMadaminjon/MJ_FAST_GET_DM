@@ -45,6 +45,9 @@ desktop.ini
 node_modules/
 dist/
 
+# ── Sinov muhiti (scripts/mjfg-setup.ps1): sinov vaulti, tokenlar, baza va sinov EXE'lari ──
+.devdata/
+
 # ── Obuna tizimi: SHAXSIY kalitlar va ma'lumotlar (HECH QACHON commit qilinmaydi) ──
 server/.env
 server/data/
@@ -53,3 +56,5 @@ server_key.b64
 vault.json
 admin.sqlite*
 license.json
+
+admin/src-tauri/gen/

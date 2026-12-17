@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mjfg_license::api::Stats;
+use mjfg_license::api::{BotStatus, Contact, OrderView, PaymentCard, SettingsPayload, Stats};
 use mjfg_license::PlanTemplate;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
@@ -93,6 +93,17 @@ pub fn generate_keys(
 ) -> R<Vec<LocalKey>> {
     c.generate_keys(customer_id, plan_id, days, count, &note)
 }
+/// Oflayn (`MJFG2`) kalit: mijoz Qurilma ID si bo'yicha, bitta kompyuter uchun.
+#[tauri::command]
+pub fn generate_device_key(
+    c: S<'_>,
+    customer_id: i64,
+    plan_id: u16,
+    device_id: String,
+    note: String,
+) -> R<LocalKey> {
+    c.generate_device_key(customer_id, plan_id, &device_id, &note)
+}
 #[tauri::command]
 pub fn set_revoked(c: S<'_>, key_id: String, revoked: bool, reason: String) -> R<()> {
     c.set_revoked(&key_id, revoked, &reason)
@@ -114,6 +125,50 @@ pub async fn test_server(c: S<'_>) -> R<Stats> {
 #[tauri::command]
 pub async fn sync_now(c: S<'_>) -> R<SyncReport> {
     c.sync().await
+}
+#[tauri::command]
+pub async fn list_orders(c: S<'_>) -> R<Vec<OrderView>> {
+    c.require_unlocked()?;
+    c.orders().await
+}
+#[tauri::command]
+pub async fn decide_order(c: S<'_>, id: i64, approve: bool) -> R<OrderView> {
+    c.require_unlocked()?;
+    c.decide_order(id, approve).await
+}
+#[tauri::command]
+pub async fn bot_status(c: S<'_>) -> R<BotStatus> {
+    c.bot_status().await
+}
+/// «Saqlash va botni ishga tushirish»: token bo'sh bo'lsa — serverda saqlangani ishlatiladi.
+#[tauri::command]
+pub async fn bot_start(c: S<'_>, token: Option<String>) -> R<BotStatus> {
+    c.bot_start(token.as_deref()).await
+}
+#[tauri::command]
+pub async fn bot_stop(c: S<'_>) -> R<BotStatus> {
+    c.bot_stop().await
+}
+#[tauri::command]
+pub async fn bot_forget(c: S<'_>) -> R<BotStatus> {
+    c.bot_forget().await
+}
+#[tauri::command]
+pub async fn bot_settings(c: S<'_>) -> R<SettingsPayload> {
+    c.require_unlocked()?;
+    c.bot_settings().await
+}
+#[tauri::command]
+pub async fn save_bot_settings(
+    c: S<'_>,
+    payment_info: String,
+    admin_ids: Vec<i64>,
+    cards: Vec<PaymentCard>,
+    contacts: Vec<Contact>,
+) -> R<SettingsPayload> {
+    c.require_unlocked()?;
+    c.save_bot_settings(payment_info, admin_ids, cards, contacts)
+        .await
 }
 #[tauri::command]
 pub async fn remove_device(c: S<'_>, key_id: String, device_hash: String) -> R<()> {

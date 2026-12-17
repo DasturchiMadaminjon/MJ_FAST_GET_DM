@@ -14,6 +14,9 @@
 //! - `POST /admin/v1/keys/{key_id}/revoke` | `/unrevoke`
 //! - `DELETE /admin/v1/keys/{key_id}/devices/{device_hash}`
 //! - `GET|PUT /admin/v1/plans`
+//! - `GET  /admin/v1/orders`                     — bot buyurtmalari
+//! - `POST /admin/v1/orders/{id}/approve` | `/reject`
+//! - `GET|PUT /admin/v1/settings`                — to'lov ma'lumoti va bot adminlari
 
 use serde::{Deserialize, Serialize};
 
@@ -95,6 +98,9 @@ pub struct KeyRecord {
     pub note: String,
     pub created_via: String,
     pub devices: Vec<DeviceRecord>,
+    /// Oflayn (`MJFG2`) kalitda bog'langan qurilma ID; onlayn kalitda bo'sh.
+    #[serde(default)]
+    pub device_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -126,6 +132,9 @@ pub struct IssueRequest {
     pub days: Option<u32>,
     #[serde(default)]
     pub note: String,
+    /// Qurilma ID (`MJ-XXXX-XXXX-XXXX-XXXX-CC`). Oflayn (`device`) tarif uchun majburiy.
+    #[serde(default)]
+    pub device_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -149,4 +158,114 @@ pub struct Stats {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlansPayload {
     pub plans: Vec<PlanTemplate>,
+}
+
+/// Bot buyurtmasi (admin panel uchun ko'rinish).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OrderView {
+    pub id: i64,
+    pub tg_id: i64,
+    /// Foydalanuvchi ismi (botda ko'ringani).
+    pub customer: String,
+    pub username: Option<String>,
+    pub plan_code: String,
+    pub plan_name: String,
+    pub price: String,
+    /// `pending` | `approved` | `rejected`
+    pub status: String,
+    pub created_at: u64,
+    /// Chek yuborilgan vaqt (`None` — chek hali yo'q: tasdiqlab bo'lmaydi).
+    pub receipt_at: Option<u64>,
+    pub decided_at: Option<u64>,
+    pub key_id: Option<String>,
+    /// Oflayn tarifda mijoz yuborgan qurilma ID; boshqa buyurtmalarda bo'sh.
+    #[serde(default)]
+    pub device_id: String,
+}
+
+/// To'lov kartasi (botda buyurtma bergan mijozga ko'rsatiladi).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PaymentCard {
+    /// Server beradi. Panel yangi kartada `0` yuboradi.
+    #[serde(default)]
+    pub id: u32,
+    /// Qisqa nom (masalan "Uzcard", "Humo", "Kapital"). Bo'sh bo'lishi mumkin.
+    #[serde(default)]
+    pub label: String,
+    /// Karta raqami, faqat raqamlar (13–19). Ko'rsatishda 4 tadan guruhlanadi.
+    pub number: String,
+    /// Karta egasi.
+    #[serde(default)]
+    pub holder: String,
+    /// `true` bo'lsa mijozga ko'rsatiladi. O'chirmasdan vaqtincha yashirish mumkin.
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Admin bilan bog'lanish usuli: Telegram havola yoki telefon raqami.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Contact {
+    /// Server beradi. Panel yangi aloqada `0` yuboradi.
+    #[serde(default)]
+    pub id: u32,
+    /// Qisqa nom ("Admin", "Sotuv bo'limi"). Bo'sh bo'lishi mumkin.
+    #[serde(default)]
+    pub label: String,
+    /// `telegram` yoki `phone`. Server qiymatdan o'zi aniqlaydi.
+    #[serde(default)]
+    pub kind: String,
+    /// Telegram: `https://t.me/foydalanuvchi`. Telefon: `+998901234567`.
+    pub value: String,
+    /// `true` bo'lsa mijozga ko'rsatiladi.
+    #[serde(default = "yes")]
+    pub active: bool,
+}
+
+/// Server sozlamalari (admin panel Sozlamalar bo'limi).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SettingsPayload {
+    /// Qo'shimcha to'lov izohi (kartalar ostida ko'rsatiladi). Faol karta bo'lmasa, shu matn
+    /// (yoki `.env` dagi standart) to'liq to'lov ma'lumoti bo'ladi.
+    pub payment_info: String,
+    /// To'lov kartalari ro'yxati. `PUT` da to'liq almashtiriladi.
+    #[serde(default)]
+    pub cards: Vec<PaymentCard>,
+    /// Admin aloqa ma'lumotlari (Telegram havola, telefon). `PUT` da to'liq almashtiriladi.
+    #[serde(default)]
+    pub contacts: Vec<Contact>,
+    /// Bot adminlari, panel yoki bot orqali qo'shilgan (o'zgartiriladi).
+    pub admin_ids: Vec<i64>,
+    /// `.env` dagi adminlar (faqat ko'rish; `PUT` da e'tiborga olinmaydi).
+    #[serde(default)]
+    pub env_admin_ids: Vec<i64>,
+}
+
+/// Telegram botning holati (`GET /admin/v1/bot`). **Tokenni o'z ichiga olmaydi.**
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct BotStatus {
+    /// Polling ishlayaptimi.
+    #[serde(default)]
+    pub running: bool,
+    /// Botning `@username` i (`getMe`).
+    #[serde(default)]
+    pub username: String,
+    /// Token manbai: `panel`, `env` yoki bo'sh.
+    #[serde(default)]
+    pub source: String,
+    /// Panelda shifrlangan token saqlanganmi.
+    #[serde(default)]
+    pub has_saved_token: bool,
+    /// `TELEGRAM_BOT_TOKEN` muhit o'zgaruvchisi berilganmi.
+    #[serde(default)]
+    pub has_env_token: bool,
+    /// Oxirgi xato (token qiymatisiz).
+    #[serde(default)]
+    pub last_error: String,
+    /// Ishga tushgan vaqt (unix, 0 — ishlamayapti).
+    #[serde(default)]
+    pub started_at: u64,
 }
