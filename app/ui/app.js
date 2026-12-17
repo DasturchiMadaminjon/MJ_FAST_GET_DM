@@ -262,6 +262,8 @@ function renderLicense(s) {
   $("#lic-deactivate").classList.toggle("hidden", !s.key_id);
   $("#lic-deactivate").textContent = s.offline ? "Kalitni olib tashlash" : "Qurilmani bo'shatish";
   $("#lic-refresh").classList.toggle("hidden", !s.key_id || s.offline);
+  // Faqat oflayn yig'ilgan dasturda bot yo'q: tugma yashiriladi
+  $("#lic-bot").classList.toggle("hidden", s.bot_available === false);
   $("#set-limits-note").textContent = s.state === "active"
     ? ""
     : `Bepul rejim: ko'pi bilan ${l.max_connections} ulanish va ${l.max_concurrent} parallel yuklash. Ko'proq imkoniyat uchun 🔑 Obuna.`;

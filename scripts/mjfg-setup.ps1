@@ -746,25 +746,37 @@ function Invoke-ProdBuild {
 
     $tc = Get-TrustCounts
     Say "config\license-trust.json: issuer=$($tc.Issuers), server=$($tc.Servers)"
-    if ($tc.Issuers -lt 1 -or $tc.Servers -lt 1) {
+    # Faqat admin (issuer) kaliti bor, server kaliti yo'q: serversiz OFLAYN (MJFG2) versiya
+    $offlineOnly = $false
+    if ($tc.Issuers -ge 1 -and $tc.Servers -lt 1) {
+        Say "Server kaliti yo'q: FAQAT OFLAYN (MJFG2) versiya yig'ish mumkin."
+        Say "Bu versiyada onlayn obuna (MJFG1) va Telegram bot tugmasi bo'lmaydi; server va domen shart emas."
+        Say "Keyin onlayn obunaga o'tish: trust'ga server kalitini qo'shib, shu menyuni qayta bajaring (admin kaliti o'zgarmasin)."
+        if (Confirm-Yes "Faqat oflayn versiyani yig'amizmi?" $true) { $offlineOnly = $true }
+    }
+    if (-not $offlineOnly -and ($tc.Issuers -lt 1 -or $tc.Servers -lt 1)) {
         Warn "Trust fayli bo'sh yoki to'liq emas: bunday mijoz hech qanday kalitni qabul qilmaydi (faqat BEPUL rejim)."
         Warn "To'ldirish: OBUNA_YORIQNOMASI.md, 6-bo'lim (admin ochiq kaliti + server 'trust' buyrug'i)."
         if (-not (Confirm-Yes "Baribir davom etamizmi?" $false)) { Fail "To'xtatildi: avval config\license-trust.json ni to'ldiring." }
     }
 
-    $url = $env:MJFG_LICENSE_SERVER
-    if (-not $url -and -not $Yes) { $url = Read-Host "Server manzili (masalan https://license.sizning-domen.uz)" }
-    $url = ([string]$url).Trim().TrimEnd("/")
-    if (-not $url) { Fail "Server manzili kerak: MJFG_LICENSE_SERVER o'zgaruvchisi yoki savolga javob." }
-    if ($url -notmatch '^https://[^\s/]+$' -and $url -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') {
-        Fail "Server manzili https://... ko'rinishida bo'lishi kerak (kiritilgan: $url)"
-    }
+    $url = ""
+    $bot = ""
+    if (-not $offlineOnly) {
+        $url = $env:MJFG_LICENSE_SERVER
+        if (-not $url -and -not $Yes) { $url = Read-Host "Server manzili (masalan https://license.sizning-domen.uz)" }
+        $url = ([string]$url).Trim().TrimEnd("/")
+        if (-not $url) { Fail "Server manzili kerak: MJFG_LICENSE_SERVER o'zgaruvchisi yoki savolga javob." }
+        if ($url -notmatch '^https://[^\s/]+$' -and $url -notmatch '^http://(127\.0\.0\.1|localhost)(:\d+)?$') {
+            Fail "Server manzili https://... ko'rinishida bo'lishi kerak (kiritilgan: $url)"
+        }
 
-    $bot = $env:MJFG_BOT_URL
-    if (-not $bot -and -not $Yes) { $bot = Read-Host "Telegram bot havolasi (masalan https://t.me/MeningBot_bot; bo'sh = o'tkazib yuborish)" }
-    $bot = ([string]$bot).Trim()
-    if ($bot -and $bot -notmatch '^https://t\.me/[A-Za-z0-9_]+$') {
-        Fail "Bot havolasi https://t.me/<nom> ko'rinishida bo'lishi kerak (kiritilgan: $bot)"
+        $bot = $env:MJFG_BOT_URL
+        if (-not $bot -and -not $Yes) { $bot = Read-Host "Telegram bot havolasi (masalan https://t.me/MeningBot_bot; bo'sh = o'tkazib yuborish)" }
+        $bot = ([string]$bot).Trim()
+        if ($bot -and $bot -notmatch '^https://t\.me/[A-Za-z0-9_]+$') {
+            Fail "Bot havolasi https://t.me/<nom> ko'rinishida bo'lishi kerak (kiritilgan: $bot)"
+        }
     }
 
     $total = 4
@@ -775,7 +787,8 @@ function Invoke-ProdBuild {
     else { Step 1 $total "Testlar o'tkazib yuborildi (-SkipTests)" }
 
     Step 2 $total "Release yig'ish (mijoz, native host, admin panel)"
-    $envs = @{ MJFG_LICENSE_SERVER = $url }
+    $envs = @{}
+    if ($url) { $envs.MJFG_LICENSE_SERVER = $url }
     if ($bot) { $envs.MJFG_BOT_URL = $bot }
     Invoke-WithEnv $envs {
         Invoke-Cargo @("build", "--release", "-p", "mj-fast-get-dm", "-p", "mjfg-native-host", "-p", "mjfg-admin")
@@ -811,9 +824,15 @@ function Invoke-ProdBuild {
 
     Head "PRODUCTION TAYYOR"
     Write-Host "  Fayllar        : $DistRel"
-    Write-Host "  Server manzili : $url (EXE ichiga joylangan)"
+    if ($offlineOnly) {
+        Write-Host "  Rejim          : FAQAT OFLAYN (MJFG2). Server va bot shart emas."
+        Write-Host "  Eslatma        : kalit admin panelda 'Oflayn kalit' tugmasi orqali yaratiladi (OBUNA_YORIQNOMASI.md, 6.1-bo'lim)."
+    }
+    else {
+        Write-Host "  Server manzili : $url (EXE ichiga joylangan)"
+        Write-Host "  Eslatma        : litsenziya serverini VPS'da ishga tushiring (OBUNA_YORIQNOMASI.md, 6-bo'lim)."
+    }
     Write-Host "  SHA-256        : $(Join-Path $DistRel 'SHA256SUMS.txt')"
-    Write-Host "  Eslatma        : litsenziya serverini VPS'da ishga tushiring (OBUNA_YORIQNOMASI.md, 6-bo'lim)."
 }
 
 # ------------------------------------------------------------------ 6-8

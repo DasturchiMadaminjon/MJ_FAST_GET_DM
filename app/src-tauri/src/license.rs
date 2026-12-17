@@ -40,6 +40,8 @@ pub const BOT_URL: &str = match option_env!("MJFG_BOT_URL") {
     None => "https://t.me/",
 };
 
+const NOT_CONFIGURED: &str = "obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan";
+
 /// Soat orqaga surilganini aniqlash chegarasi.
 const CLOCK_SKEW: u64 = 3600;
 
@@ -87,6 +89,10 @@ pub struct LicenseStatus {
     pub bot_url: String,
     pub message: String,
     pub trust_configured: bool,
+    /// Onlayn obuna (server kaliti bilan yig'ilgan) mavjudmi. `false` = faqat oflayn `MJFG2`.
+    pub online_available: bool,
+    /// Telegram bot nomi ma'lummi (bo'lmasa UI bot tugmasini yashiradi).
+    pub bot_available: bool,
     pub last_check: u64,
     /// Oflayn (`MJFG2`) kalit faol: serverga ulanish talab qilinmaydi.
     pub offline: bool,
@@ -115,6 +121,15 @@ pub fn bot_start_url(bot_url: &str, device_code: &str) -> Option<String> {
     // `?start=` faqat harf-raqam qabul qiladi: prefiks va chiziqlarsiz
     let payload = id.to_string().replace('-', "");
     Some(format!("{bot}?start=d_{}", &payload[2..]))
+}
+
+/// Bot nomi ma'lummi (`https://t.me/<nom>`). Faqat oflayn yig'ilganda bot yo'q.
+pub fn bot_configured(bot_url: &str) -> bool {
+    bot_url
+        .trim()
+        .trim_end_matches('/')
+        .strip_prefix("https://t.me/")
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
 }
 
 /// Oflayn kalitni qabul qilish: imzo, qurilma, muddat. Muvaffaqiyatda kanonik matn va mazmun.
@@ -352,7 +367,7 @@ impl LicenseManager {
         if now > s.last_seen + 600 && now + CLOCK_SKEW >= s.last_seen {
             self.update(|x| x.last_seen = x.last_seen.max(now));
         }
-        if !self.trust.is_configured() {
+        if !self.trust.is_configured() && !self.trust.offline_ready() {
             message = "Obuna tizimi sozlanmagan (config/license-trust.json bo'sh)".into();
         } else if let (Some(err), LicenseState::NeedsOnline) = (&s.last_error, state) {
             message = format!("{message}. Oxirgi xato: {err}");
@@ -388,6 +403,8 @@ impl LicenseManager {
             bot_url: BOT_URL.to_string(),
             message,
             trust_configured: self.trust.is_configured(),
+            online_available: self.trust.is_configured(),
+            bot_available: bot_configured(BOT_URL),
             last_check: s.last_check,
             offline,
             bot_start_url: bot_start_url(BOT_URL, &code).unwrap_or_default(),
@@ -457,11 +474,27 @@ impl LicenseManager {
         Ok(())
     }
 
+    /// Kalit turiga mos ishonchli kalit bormi: `MJFG2` uchun admin (issuer) kaliti,
+    /// `MJFG1` uchun server kaliti. Faqat oflayn yig'ilgan dastur `MJFG1` ni aniq xabar bilan rad etadi.
+    fn check_trust_for(&self, key: &str) -> Result<(), String> {
+        if mjfg_license::devkey::is_device_key(key) {
+            if self.trust.offline_ready() {
+                Ok(())
+            } else {
+                Err(NOT_CONFIGURED.into())
+            }
+        } else if self.trust.is_configured() {
+            Ok(())
+        } else if self.trust.offline_ready() {
+            Err("onlayn obuna bu versiyada mavjud emas: oflayn (MJFG2-…) kalit kiriting".into())
+        } else {
+            Err(NOT_CONFIGURED.into())
+        }
+    }
+
     /// Kalitni ushbu qurilmada faollashtiradi (serverga **real** ulanish).
     pub async fn activate(&self, key: &str) -> Result<LicenseStatus, String> {
-        if !self.trust.is_configured() {
-            return Err("obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan".into());
-        }
+        self.check_trust_for(key)?;
         if mjfg_license::devkey::is_device_key(key) {
             return self.activate_offline(key);
         }
@@ -490,8 +523,8 @@ impl LicenseManager {
     /// Oflayn (`MJFG2`) kalitni faollashtiradi: **serverga ulanmaydi**. Imzo, qurilma va
     /// muddat shu yerning o'zida tekshiriladi.
     pub fn activate_offline(&self, key: &str) -> Result<LicenseStatus, String> {
-        if !self.trust.is_configured() {
-            return Err("obuna tizimi sozlanmagan: dastur ishonchli kalitlarsiz yig'ilgan".into());
+        if !self.trust.offline_ready() {
+            return Err(NOT_CONFIGURED.into());
         }
         let now = now_secs();
         let (canonical, p) = accept_device_key(&self.trust, &self.device_hash, key, now)?;
@@ -884,5 +917,105 @@ mod tests {
         let m2 = LicenseManager::with_trust(&dir, m.trust.clone());
         assert_eq!(m2.status().state, LicenseState::Active);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn trust_issuer_only(issuer: &KeyPair) -> TrustStore {
+        TrustStore {
+            issuer_keys: vec![issuer.public()],
+            server_keys: vec![],
+        }
+    }
+
+    fn temp_dir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "mjfg-lic-{}",
+            mjfg_license::random_bytes::<4>()
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn own_device_key(issuer: &KeyPair, now: u64) -> String {
+        DevicePayload::new(
+            Issuer::Admin,
+            9,
+            12,
+            now,
+            now + 90 * 86_400,
+            default_plans()[2].limits,
+            DeviceId::from_hash(&mjfg_license::device::device_hash()).unwrap(),
+        )
+        .sign(issuer)
+        .unwrap()
+        .0
+    }
+
+    #[test]
+    fn offline_only_build_activates_offline_key_without_server_key() {
+        let now = now_secs();
+        let a = KeyPair::generate();
+        let key = own_device_key(&a, now);
+        let dir = temp_dir();
+        let m = LicenseManager::with_trust(&dir, trust_issuer_only(&a));
+        let st = m.activate_offline(&key).unwrap();
+        assert_eq!(st.state, LicenseState::Active, "{}", st.message);
+        assert!(st.offline);
+        assert!(!st.message.contains("sozlanmagan"), "{}", st.message);
+        assert!(!st.online_available);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_only_build_without_key_shows_no_misconfiguration_warning() {
+        let a = KeyPair::generate();
+        let dir = temp_dir();
+        let st = LicenseManager::with_trust(&dir, trust_issuer_only(&a)).status();
+        assert_eq!(st.state, LicenseState::Free);
+        assert!(!st.message.contains("sozlanmagan"), "{}", st.message);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn build_without_any_key_stays_unconfigured() {
+        let dir = temp_dir();
+        let m = LicenseManager::with_trust(&dir, TrustStore::default());
+        assert!(m.status().message.contains("sozlanmagan"));
+        let a = KeyPair::generate();
+        let key = own_device_key(&a, now_secs());
+        assert!(m
+            .activate_offline(&key)
+            .unwrap_err()
+            .contains("sozlanmagan"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn online_key_is_refused_clearly_in_offline_only_build() {
+        let a = KeyPair::generate();
+        let dir = temp_dir();
+        let m = LicenseManager::with_trust(&dir, trust_issuer_only(&a));
+        let err = m.check_trust_for("MJFG1-AAAA").unwrap_err();
+        assert!(err.contains("oflayn") || err.contains("MJFG2"), "{err}");
+        assert!(m.check_trust_for("MJFG2-AAAA").is_ok());
+        let full = LicenseManager::with_trust(
+            &dir,
+            TrustStore {
+                issuer_keys: vec![],
+                server_keys: vec![a.public()],
+            },
+        );
+        assert!(full.check_trust_for("MJFG1-AAAA").is_ok());
+        assert!(full.check_trust_for("MJFG2-AAAA").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bot_is_available_only_when_a_bot_name_is_known() {
+        assert!(!bot_configured("https://t.me/"));
+        assert!(!bot_configured(""));
+        assert!(bot_configured("https://t.me/MJ_FAS_GET_DM_bot"));
     }
 }

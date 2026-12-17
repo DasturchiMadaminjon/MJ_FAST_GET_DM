@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/) · Versiyalash: [SemVer]
 
 ## [Unreleased]
 
+### Qo'shildi — faqat oflayn (serversiz) versiya
+- Mijoz endi `config/license-trust.json` da **faqat admin (issuer) kaliti** bo'lsa ham oflayn `MJFG2` kalitni qabul qiladi (`TrustStore::offline_ready`). Avval server kaliti ham talab qilinar edi. `MJFG1` bunday build'da aniq xabar bilan rad etiladi; issuer ham, server ham bo'sh bo'lsa "sozlanmagan" xabari saqlanadi.
+- `LicenseStatus`: `online_available`, `bot_available`. Bot nomi noma'lum bo'lsa "Telegram bot" tugmasi yashiriladi.
+- `YIGISH_VA_SINASH.bat` -> 5: trust'da faqat issuer bo'lsa, server manzilisiz **faqat oflayn** production yig'ish taklif qilinadi. Onlayn obunaga o'tish: trust'ga server kalitini qo'shib qayta yig'ish (admin kaliti o'zgarmasin). Gen G-34.
+
 ### Qo'shildi — oflayn kalit (`MJFG2`) va botni paneldan ishga tushirish
 - **Oflayn kalit:** bitta kompyuterga bog'langan, **serversiz va internetsiz** ishlaydigan kalit. Alohida modul `crates/license/src/devkey.rs`; onlayn `MJFG1` tizimiga tegilmagan. 4 tarif: **1 oy, 3 oy, 1 yil, umrbod** (`off_month`, `off_3month`, `off_year`, `off_lifetime`; narxlar namunaviy, panelda o'zgartiriladi). Eski bazalarga tariflar bir marta qo'shiladi.
 - **Qurilma ID:** `MJ-XXXX-XXXX-XXXX-XXXX-CC` (64 bit + CRC-8). Mijoz dasturida ko'rinadi, "📋 Qurilma ID" tugmasi nusxalaydi. Bot: `/start d_<ID>` yoki `/qurilma <ID>` (ID oddiy matn sifatida ham tanib olinadi).

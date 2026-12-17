@@ -375,6 +375,23 @@ Bitta kompyuterga bog'langan kalit; **internet va server shart emas**. Tariflar:
 - Oflayn kalitni **serversiz bekor qilib bo'lmaydi** (to'lov qaytarilsa ham u muddati tugaguncha ishlaydi). Shuning uchun umrbod tarifni ehtiyotkorlik bilan bering.
 - Soat orqaga surilsa, muddatli kalit "yaroqsiz" bo'ladi; umrbodga ta'sir qilmaydi.
 
+## 6.2. Faqat oflayn versiya (server va domensiz)
+
+Onlayn tizim tayyor bo'lmaguncha oflayn kalitni sinash yoki sotish uchun:
+
+| # | Qadam | Qayerda |
+|---|---|---|
+| 1 | **Haqiqiy admin vault** yarating (`MJ_Fast_Get_Admin.exe`, yangi kuchli master parol), **Sozlamalar** dan `MJFG_ISSUER_PUBKEYS` qiymatini nusxalang. Vault va parolni **zaxiralang** | Windows |
+| 2 | `config\license-trust.json`: `issuer_public_keys` = o'sha kalit, `server_public_keys` = `[]` | Windows |
+| 3 | `YIGISH_VA_SINASH.bat` -> **5**: "Faqat oflayn versiyani yig'amizmi?" -> **h**. Server manzili va bot so'ralmaydi | Windows |
+| 4 | `dist\release\MJ_Fast_Get_DM.exe` ni mijozga bering. U **Obuna** oynasidan Qurilma ID ni nusxalab sizga yuboradi | Mijoz |
+| 5 | Admin panel -> mijoz qo'shing -> **Oflayn kalit** -> ID va tarif (sinov uchun 1 oylik) -> **Yaratish** -> kalitni mijozga yuboring | Admin |
+| 6 | Mijoz kalitni **Obuna** oynasiga joylab **Faollashtirish** ni bosadi. Internet kerak emas | Mijoz |
+
+Keyin onlayn obunaga o'tish: VPS da serverni ishga tushirib, `trust` natijasidagi server kalitini `server_public_keys` ga qo'shing va 5-menyuni qayta bajaring. Mijoz yangi EXE ni eskisining o'rniga qo'yadi: `license.json` saqlanadi, oflayn kalit qayta kiritilmaydi. Shart: **admin vaulti (issuer kaliti) o'zgarmagan** bo'lishi kerak, aks holda oldin berilgan oflayn kalitlar yaroqsiz bo'ladi.
+
+Bu versiyada onlayn kalit (`MJFG1`) rad etiladi va Telegram bot tugmasi ko'rinmaydi.
+
 ---
 
 ## 7. Kundalik ish: qaysi holatda nima qilinadi

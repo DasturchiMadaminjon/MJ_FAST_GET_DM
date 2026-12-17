@@ -63,6 +63,12 @@ impl TrustStore {
     pub fn is_configured(&self) -> bool {
         !self.server_keys.is_empty()
     }
+
+    /// Hech bo'lmasa bitta admin (issuer) kaliti bormi: oflayn (`MJFG2`) kalitni
+    /// tekshirish uchun **shu yetarli**, server kaliti shart emas.
+    pub fn offline_ready(&self) -> bool {
+        !self.issuer_keys.is_empty()
+    }
 }
 
 #[cfg(test)]
@@ -81,6 +87,24 @@ mod tests {
         assert_eq!(t.issuer_keys.len(), 1);
         assert!(!t.is_configured());
         assert_eq!(t.to_config().issuer_public_keys, vec![a.public_b64()]);
+    }
+
+    #[test]
+    fn offline_ready_needs_only_an_issuer_key() {
+        let a = KeyPair::generate();
+        let only_issuer = TrustStore {
+            issuer_keys: vec![a.public()],
+            server_keys: vec![],
+        };
+        assert!(only_issuer.offline_ready());
+        assert!(!only_issuer.is_configured());
+        let only_server = TrustStore {
+            issuer_keys: vec![],
+            server_keys: vec![a.public()],
+        };
+        assert!(!only_server.offline_ready());
+        assert!(only_server.is_configured());
+        assert!(!TrustStore::default().offline_ready());
     }
 
     #[test]

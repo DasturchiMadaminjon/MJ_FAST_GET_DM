@@ -197,6 +197,7 @@ Qarama-qarshilik bo'lsa, yuborilmagan lokal o'zgarish (`dirty`) ustun turadi.
 1. Mijoz dasturda 🔑 Obuna → **Qurilma ID** ni ko'radi (yoki "Telegram bot orqali olish" havolasi `?start=d_<ID>` uni botga o'zi uzatadi).
 2. Admin panel → **💻 Oflayn kalit** (yoki bot: buyurtma → chek → tasdiq; `/issue <tg_id> <tarif> <qurilma_ID>`): ID CRC bilan tekshiriladi, kalit issuer kaliti bilan imzolanadi.
 3. Mijoz kalitni joylaydi. `evaluate_device`: imzo (`trust.issuer_keys` yoki `server_keys`) → qurilma → muddat. Server ham, lease ham kerak emas.
+   Faqat oflayn build: trust'da faqat `issuer_public_keys` bo'lsa yetadi (`TrustStore::offline_ready`); onlayn faollashtirish (`is_configured`) server kalitini talab qiladi (G-34).
 4. Cheklov: serversiz bekor qilib bo'lmaydi (serverda `revoked` belgisi saqlanadi, mijoz uni tekshirmaydi); Windows qayta o'rnatilsa Qurilma ID o'zgaradi va yangi kalit kerak.
 
 **Bot tokeni (admin panel → Server):** `POST /admin/v1/bot/start {token}` → `BotController::apply_token`: shakl tekshiruvi → `getMe` → shifrlab `kv` ga yozish → eski pollingni to'xtatib yangisini ishga tushirish. `GET /admin/v1/bot` holat (tokensiz), `POST /admin/v1/bot/stop`, `DELETE /admin/v1/bot/token`. Ustuvorlik: panel tokeni → `TELEGRAM_BOT_TOKEN`.
