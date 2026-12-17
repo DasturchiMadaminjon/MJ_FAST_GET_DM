@@ -2497,7 +2497,7 @@ dependencies = [
 name = "mj-fast-get-dm"
 version = "0.2.0"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "dirs 6.0.0",
  "mjfg-engine",
  "mjfg-license",
@@ -2563,7 +2563,7 @@ name = "mjfg-license"
 version = "0.2.0"
 dependencies = [
  "argon2",
- "base64 0.22.1",
+ "base64 0.23.1",
  "chacha20poly1305",
  "data-encoding",
  "ed25519-dalek",
